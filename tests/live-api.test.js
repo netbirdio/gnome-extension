@@ -16,16 +16,21 @@ import {
 } from '../netbird/client.js';
 
 const TIMEOUT_MS = 15000;
+// The cancellable is never cancelled: daemon calls require one.
+const REQUEST = Object.freeze({
+    cancellable: new Gio.Cancellable(),
+    timeoutMs: TIMEOUT_MS,
+});
 const MUTATIONS_ENABLED = GLib.getenv('NETBIRD_LIVE_MUTATIONS') === '1';
 
 async function main() {
     const status = await run('Status and GetActiveProfile', () =>
-        getNetBirdStatus({timeoutMs: TIMEOUT_MS}));
+        getNetBirdStatus(REQUEST));
     if (!status.status || !status.daemonVersion)
         throw new Error('live Status response omitted status or daemonVersion');
 
     const profiles = await run('ListProfiles', () =>
-        listProfiles({timeoutMs: TIMEOUT_MS}));
+        listProfiles(REQUEST));
     if (!Array.isArray(profiles.profiles))
         throw new Error('live ListProfiles response omitted profiles');
 
@@ -35,9 +40,9 @@ async function main() {
         throw new Error('live daemon did not report an active profile');
 
     const config = await run('GetConfig', () =>
-        getNetBirdConfig(profileHandle, {timeoutMs: TIMEOUT_MS}));
-    await run('GetFeatures', () => getNetBirdFeatures({timeoutMs: TIMEOUT_MS}));
-    await run('ListNetworks', () => listNetworks({timeoutMs: TIMEOUT_MS}));
+        getNetBirdConfig(profileHandle, REQUEST));
+    await run('GetFeatures', () => getNetBirdFeatures(REQUEST));
+    await run('ListNetworks', () => listNetworks(REQUEST));
     await run('SubscribeStatus first snapshot', firstStatusSnapshot);
 
     if (!MUTATIONS_ENABLED) {
@@ -49,23 +54,23 @@ async function main() {
         setNetBirdConfig({
             disableNotifications: Boolean(config.config.disableNotifications),
             profileName: profileHandle,
-        }, {timeoutMs: TIMEOUT_MS}));
+        }, REQUEST));
 
     if (status.status === 'Connected') {
-        await run('Down', () => disconnectNetBird({timeoutMs: TIMEOUT_MS}));
+        await run('Down', () => disconnectNetBird(REQUEST));
         await run('Status reaches Idle', () => waitForState('Idle'));
         await run('Up', () => connectNetBird({
             profileName: profileHandle,
-            timeoutMs: TIMEOUT_MS,
+            ...REQUEST,
         }));
         await run('Status returns to Connected', () => waitForState('Connected'));
     } else if (status.status === 'Idle') {
         await run('Up', () => connectNetBird({
             profileName: profileHandle,
-            timeoutMs: TIMEOUT_MS,
+            ...REQUEST,
         }));
         await run('Status reaches Connected', () => waitForState('Connected'));
-        await run('Down', () => disconnectNetBird({timeoutMs: TIMEOUT_MS}));
+        await run('Down', () => disconnectNetBird(REQUEST));
         await run('Status returns to Idle', () => waitForState('Idle'));
     } else {
         print(`ok connection cycle skipped from ${status.status}`);
@@ -103,7 +108,7 @@ async function waitForState(expected) {
     const deadline = GLib.get_monotonic_time() + 30 * GLib.USEC_PER_SEC;
     let last = '';
     while (GLib.get_monotonic_time() < deadline) {
-        const status = await getNetBirdStatus({timeoutMs: TIMEOUT_MS});
+        const status = await getNetBirdStatus(REQUEST);
         last = status.status;
         if (last === expected)
             return;

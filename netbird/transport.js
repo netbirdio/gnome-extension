@@ -15,37 +15,43 @@ export function isNetBirdSocketAvailable() {
     return GLib.file_test(getSocketPath(), GLib.FileTest.EXISTS);
 }
 
-export async function callDaemon(method, body = {}, {
-    cancellable = null,
+// Every request is tied to its owner's Gio.Cancellable (the extension or the
+// preferences window). Cancelling it removes the request's timeout source and
+// aborts the socket I/O, so disable() never leaves a main-loop source behind.
+export async function callDaemon(method, body, {
+    cancellable,
     timeoutMs = DEFAULT_TIMEOUT_MS,
-} = {}) {
+}) {
+    assertCancellable(cancellable);
+
     const socketPath = getSocketPath();
     const requestBytes = buildRequest(method, body);
 
     let timeoutId = 0;
-    let cancellableHandlerId = 0;
     let timedOut = false;
     const requestCancellable = new Gio.Cancellable();
+    const removeTimeout = () => {
+        if (timeoutId) {
+            GLib.Source.remove(timeoutId);
+            timeoutId = 0;
+        }
+    };
+
+    // Gio.Cancellable.connect() runs the handler at once when the cancellable
+    // is already cancelled. Connect before adding the timeout so that case
+    // never creates a source in the first place.
+    const cancellableHandlerId = cancellable.connect(() => {
+        removeTimeout();
+        requestCancellable.cancel();
+    });
 
     try {
-        if (timeoutMs > 0) {
+        if (timeoutMs > 0 && !cancellable.is_cancelled()) {
             timeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, timeoutMs, () => {
                 timeoutId = 0;
                 timedOut = true;
                 requestCancellable.cancel();
                 return GLib.SOURCE_REMOVE;
-            });
-        }
-
-        if (cancellable) {
-            // Gio.Cancellable.connect() runs the handler immediately when the
-            // cancellable is already cancelled, so the timeout is always removed.
-            cancellableHandlerId = cancellable.connect(() => {
-                if (timeoutId) {
-                    GLib.Source.remove(timeoutId);
-                    timeoutId = 0;
-                }
-                requestCancellable.cancel();
             });
         }
 
@@ -99,11 +105,16 @@ export async function callDaemon(method, body = {}, {
 
         throw error;
     } finally {
-        if (timeoutId)
-            GLib.Source.remove(timeoutId);
-        if (cancellable && cancellableHandlerId)
+        removeTimeout();
+        // connect() returns 0 when it ran the handler immediately.
+        if (cancellableHandlerId)
             cancellable.disconnect(cancellableHandlerId);
     }
+}
+
+function assertCancellable(cancellable) {
+    if (!(cancellable instanceof Gio.Cancellable))
+        throw new TypeError('NetBird requests need a Gio.Cancellable');
 }
 
 export function subscribeDaemon(method, body, {
@@ -120,20 +131,20 @@ export function subscribeDaemon(method, body, {
 
 class DaemonSubscription {
     constructor(method, body, {cancellable, onError, onMessage}) {
+        assertCancellable(cancellable);
+
         this._cancellable = new Gio.Cancellable();
         this._externalCancellable = cancellable;
-        this._externalHandlerId = 0;
         this._method = method;
         this._onError = onError;
         this._onMessage = onMessage;
         this._requestBytes = buildRequest(method, body);
 
-        if (cancellable) {
-            // Runs immediately when the cancellable is already cancelled.
-            this._externalHandlerId = cancellable.connect(() => {
-                this._cancellable.cancel();
-            });
-        }
+        // Runs immediately (and returns 0) when the cancellable is already
+        // cancelled.
+        this._externalHandlerId = cancellable.connect(() => {
+            this._cancellable.cancel();
+        });
 
         void this._run();
     }
@@ -181,10 +192,14 @@ class DaemonSubscription {
             throw new Error(`Invalid NetBird HTTP status line: ${statusLine}`);
 
         const statusCode = Number(statusMatch[1]);
+        const headers = parseHeaders(headerText);
         if (statusCode < 200 || statusCode >= 300) {
+            // The body carries the daemon's refusal (for example SESSION_HELD
+            // since NetBird 0.83), so read it like a unary error.
+            const body = await reader.readErrorBody(headers);
             throw new NetBirdDaemonError({
-                body: '',
-                data: null,
+                body,
+                data: streamErrorData(parseJsonBody(body)),
                 method: this._method,
                 socketPath: getSocketPath(),
                 statusCode,
@@ -193,7 +208,6 @@ class DaemonSubscription {
             });
         }
 
-        const headers = parseHeaders(headerText);
         if (!headers.get('transfer-encoding')?.toLowerCase().includes('chunked'))
             throw new Error('NetBird status stream is not chunked');
 
@@ -249,7 +263,7 @@ class DaemonSubscription {
     }
 
     _disconnectExternalCancellable() {
-        if (this._externalCancellable && this._externalHandlerId) {
+        if (this._externalHandlerId) {
             this._externalCancellable.disconnect(this._externalHandlerId);
             this._externalHandlerId = 0;
         }
@@ -291,6 +305,50 @@ class AsyncByteReader {
         const result = this._buffer.slice(0, length);
         this._buffer = this._buffer.slice(length);
         return result;
+    }
+
+    // Reads the body of a refused stream request. grpc-gateway sends it with a
+    // Content-Length when the call fails before streaming starts, and as one
+    // chunk once it has. A body that cannot be read leaves only the status.
+    async readErrorBody(headers) {
+        const decoder = new TextDecoder();
+        try {
+            if (headers.get('transfer-encoding')?.toLowerCase().includes('chunked')) {
+                const chunks = [];
+                let total = 0;
+                while (true) {
+                    const sizeText = decoder.decode(await this.readLine()).split(';')[0].trim();
+                    const size = /^[0-9a-f]+$/i.test(sizeText) ? Number.parseInt(sizeText, 16) : 0;
+                    if (size === 0)
+                        break;
+                    total += size;
+                    if (total > MAX_STREAM_CHUNK_BYTES)
+                        break;
+                    chunks.push(decoder.decode(await this.readExact(size)));
+                    await this.readExact(2);
+                }
+                return chunks.join('');
+            }
+
+            const length = parseContentLength(headers);
+            if (length !== null)
+                return decoder.decode(await this.readExact(length));
+
+            while (this._buffer.length <= MAX_STREAM_CHUNK_BYTES) {
+                const bytes = await readBytesAsync(this._stream, this._cancellable);
+                if (bytes.length === 0)
+                    break;
+                const combined = new Uint8Array(this._buffer.length + bytes.length);
+                combined.set(this._buffer);
+                combined.set(bytes, this._buffer.length);
+                this._buffer = combined;
+            }
+            return decoder.decode(this._buffer);
+        } catch (error) {
+            if (this._cancellable.is_cancelled())
+                throw error;
+            return '';
+        }
     }
 
     async _readMore() {
@@ -350,7 +408,7 @@ function findBytes(haystack, needle) {
 
 export class NetBirdDaemonError extends Error {
     constructor(result) {
-        const privilege = getPrivilegeError(result.data);
+        const refusal = getDaemonRefusal(result.data);
         const message = getErrorMessage(result);
         super(message);
 
@@ -359,9 +417,13 @@ export class NetBirdDaemonError extends Error {
         this.body = result.body;
         this.data = result.data;
         this.method = result.method;
-        this.privilegeCommand = privilege?.command ?? '';
-        this.privilegeRequired = Boolean(privilege);
-        this.privilegeSummary = privilege?.summary ?? '';
+        // Set when the daemon refused the call with a structured reason
+        // (see DAEMON_REFUSAL_REASONS); the summary and command are shown
+        // as-is so people get the daemon's own guidance.
+        this.privilegeRequired = refusal?.reason === 'PRIVILEGE_REQUIRED';
+        this.refusalCommand = refusal?.command ?? '';
+        this.refusalReason = refusal?.reason ?? '';
+        this.refusalSummary = refusal?.summary ?? '';
         this.socketPath = result.socketPath;
         this.statusCode = result.statusCode;
         this.statusText = result.statusText;
@@ -657,12 +719,17 @@ function parseJsonBody(body) {
     }
 }
 
+// grpc-gateway wraps a status that ends an open stream as {"error": status}.
+function streamErrorData(data) {
+    return data?.error && typeof data.error === 'object' ? data.error : data;
+}
+
 function getErrorMessage(result) {
-    const privilege = getPrivilegeError(result.data);
-    if (privilege) {
-        return privilege.command
-            ? `${privilege.summary}\n\n${privilege.command}`
-            : privilege.summary;
+    const refusal = getDaemonRefusal(result.data);
+    if (refusal) {
+        return refusal.command
+            ? `${refusal.summary}\n\n${refusal.command}`
+            : refusal.summary;
     }
 
     if (typeof result.data?.message === 'string' && result.data.message)
@@ -673,12 +740,22 @@ function getErrorMessage(result) {
         `NetBird request failed with HTTP ${result.statusCode}`;
 }
 
-function getPrivilegeError(data) {
+// Reasons the daemon attaches to a PermissionDenied, each with a summary and,
+// when there is one, the command that fixes it. PRIVILEGE_REQUIRED dates from
+// NetBird 0.76; the other three arrived with profile ownership in 0.83.
+const DAEMON_REFUSAL_REASONS = [
+    'PRIVILEGE_REQUIRED',
+    'SESSION_HELD',
+    'NOT_PROFILE_OWNER',
+    'PROFILE_UNOWNED',
+];
+
+function getDaemonRefusal(data) {
     if (!Array.isArray(data?.details))
         return null;
 
     const detail = data.details.find(value =>
-        value?.reason === 'PRIVILEGE_REQUIRED' &&
+        DAEMON_REFUSAL_REASONS.includes(value?.reason) &&
         value?.domain === 'daemon.netbird.io');
     if (!detail)
         return null;
@@ -689,6 +766,7 @@ function getPrivilegeError(data) {
 
     return {
         command: String(detail.metadata?.command ?? '').trim(),
+        reason: detail.reason,
         summary,
     };
 }

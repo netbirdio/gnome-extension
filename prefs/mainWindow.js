@@ -69,7 +69,12 @@ export function populateMainWindow(window) {
             title: 'Copied to clipboard',
         })),
         onSelectExitNode: id => void controller.selectExitNode(id),
-        onSocketHelp: () => showSocketHelp(window),
+        onBannerHelp: snapshot => {
+            if (snapshot?.refusal)
+                showAccessHelp(window, snapshot);
+            else
+                showSocketHelp(window);
+        },
         onToggleConnection: () => void controller.toggleConnection(),
     });
     const peers = createPeersPage();
@@ -246,14 +251,34 @@ function showSocketHelp(parent) {
     dialog.present(parent);
 }
 
+const ACCESS_HEADINGS = {
+    InUse: 'NetBird Is in Use by Another User',
+    ProfileNotYours: 'This Profile Belongs to Another User',
+    ProfileUnclaimed: 'This Profile Has No Owner',
+};
+
+// The daemon's summary already says what happened and what to do; NetBird
+// may change its wording, so show it rather than paraphrasing it here.
+function showAccessHelp(parent, {refusal, state}) {
+    const dialog = new Adw.AlertDialog({
+        body: refusal.summary || 'NetBird refused access to the active profile.',
+        close_response: 'close',
+        heading: ACCESS_HEADINGS[state] ?? 'NetBird Access Refused',
+    });
+    if (/^(sudo )?netbird /.test(refusal.command ?? ''))
+        dialog.extra_child = createCommandView(refusal.command);
+    dialog.add_response('close', 'Close');
+    dialog.present(parent);
+}
+
 function showError(parent, heading, error) {
     const dialog = new Adw.AlertDialog({
-        body: String(error?.privilegeSummary || error?.message || error),
+        body: String(error?.refusalSummary || error?.message || error),
         close_response: 'close',
         heading,
     });
-    if (error?.privilegeRequired && /^(sudo )?netbird /.test(error.privilegeCommand))
-        dialog.extra_child = createCommandView(error.privilegeCommand);
+    if (/^(sudo )?netbird /.test(error?.refusalCommand ?? ''))
+        dialog.extra_child = createCommandView(error.refusalCommand);
     dialog.add_response('close', 'Close');
     dialog.present(parent);
 }

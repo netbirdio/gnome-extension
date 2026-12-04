@@ -41,6 +41,7 @@ syntax:
 test:
 	@gjs -m tests/api.test.js
 	@gjs -m tests/settings-controller.test.js
+	@gjs -m tests/main-controller.test.js
 	@gjs -m tests/status-controller.test.js
 	@gjs -m tests/status-icons.test.js
 	@gjs -m tests/window-activation.test.js

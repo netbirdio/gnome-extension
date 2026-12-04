@@ -11,6 +11,11 @@ import {
 } from '../netbird/normalize.js';
 
 const TEST_TIMEOUT_MS = 1000;
+// The cancellable is never cancelled: daemon calls require one.
+const TEST_REQUEST = Object.freeze({
+    cancellable: new Gio.Cancellable(),
+    timeoutMs: TEST_TIMEOUT_MS,
+});
 const TEST_SOCKET_PATH = GLib.build_filenamev([
     GLib.get_tmp_dir(),
     `netbird-gnome-test-${GLib.uuid_string_random()}.sock`,
@@ -82,13 +87,13 @@ const tests = [
                 throw new Error('missing Unix socket was reported as available');
         });
     }],
-    ['connectNetBird', () => connectNetBird({profileName: 'default', timeoutMs: TEST_TIMEOUT_MS})],
+    ['connectNetBird', () => connectNetBird({profileName: 'default', ...TEST_REQUEST})],
     ['connectNetBird with cancellable', () =>
         connectNetBird({...withCancellable(), profileName: 'default'})],
     ['connectNetBird omits an empty profile', () => withContract({
         method: 'Up',
         request: {async: true, username: GLib.get_user_name()},
-    }, () => connectNetBird({timeoutMs: TEST_TIMEOUT_MS}))],
+    }, () => connectNetBird(TEST_REQUEST))],
     ['connectNetBird preserves Unicode profile names', () => withContract({
         method: 'Up',
         request: {
@@ -98,16 +103,16 @@ const tests = [
         },
     }, () => connectNetBird({
         profileName: 'Équipe 🐦',
-        timeoutMs: TEST_TIMEOUT_MS,
+        ...TEST_REQUEST,
     }))],
-    ['deregisterProfile', () => deregisterProfile('default', {timeoutMs: TEST_TIMEOUT_MS})],
+    ['deregisterProfile', () => deregisterProfile('default', TEST_REQUEST)],
     ['deregisterProfile with cancellable', () =>
         deregisterProfile('default', withCancellable())],
     ['deregisterProfile omits an empty profile', () => withContract({
         method: 'Logout',
         request: {username: GLib.get_user_name()},
-    }, () => deregisterProfile('', {timeoutMs: TEST_TIMEOUT_MS}))],
-    ['createDebugBundle', () => createDebugBundle({timeoutMs: TEST_TIMEOUT_MS})],
+    }, () => deregisterProfile('', TEST_REQUEST))],
+    ['createDebugBundle', () => createDebugBundle(TEST_REQUEST)],
     ['createDebugBundle with cancellable', () =>
         createDebugBundle(withCancellable())],
     ['createDebugBundle serializes every exposed option', async () => {
@@ -122,7 +127,7 @@ const tests = [
         }, () => createDebugBundle({
             anonymize: true,
             systemInfo: false,
-            timeoutMs: TEST_TIMEOUT_MS,
+            ...TEST_REQUEST,
         }));
         if (result.data.path !== '/tmp/netbird-debug.zip' ||
             result.data.uploadedKey !== 'case-42')
@@ -139,7 +144,7 @@ const tests = [
             response: {path: '/tmp/netbird-debug.zip', uploadedKey: 'case-43'},
         }, () => createDebugBundle({
             anonymize: true,
-            timeoutMs: TEST_TIMEOUT_MS,
+            ...TEST_REQUEST,
             upload: true,
         }));
         if (result.uploadedKey !== 'case-43' || result.path !== '/tmp/netbird-debug.zip' ||
@@ -155,7 +160,7 @@ const tests = [
                 uploadURL: 'https://upload.debug.netbird.io/upload-url',
             },
             response: {path: '/tmp/netbird-debug.zip', uploadFailureReason: 'offline'},
-        }, () => createDebugBundle({timeoutMs: TEST_TIMEOUT_MS, upload: true}));
+        }, () => createDebugBundle({...TEST_REQUEST, upload: true}));
         if (result.uploadFailureReason !== 'offline' || result.uploadedKey !== '' ||
             result.path !== '/tmp/netbird-debug.zip')
             throw new Error('expected the failure reason and local path');
@@ -168,7 +173,7 @@ const tests = [
                 deviceCode: 'device-1',
                 verificationURIComplete: 'https://login.example/auth?x=1',
             },
-        }, () => requestExtendAuthSession({timeoutMs: TEST_TIMEOUT_MS}));
+        }, () => requestExtendAuthSession(TEST_REQUEST));
         if (flow.deviceCode !== 'device-1' || flow.userCode !== '' ||
             flow.verificationUriComplete !== 'https://login.example/auth?x=1')
             throw new Error('expected the extension flow fields');
@@ -178,11 +183,11 @@ const tests = [
             method: 'WaitExtendAuthSession',
             request: {deviceCode: 'device-1', userCode: ''},
             response: {sessionExpiresAt: '2030-01-02T03:04:05Z'},
-        }, () => waitExtendAuthSession('device-1', '', {timeoutMs: TEST_TIMEOUT_MS}));
+        }, () => waitExtendAuthSession('device-1', '', TEST_REQUEST));
         if (expiresAt !== Date.UTC(2030, 0, 2, 3, 4, 5) / 1000)
             throw new Error(`unexpected deadline ${expiresAt}`);
     }],
-    ['requestDaemonUpdate', () => requestDaemonUpdate({timeoutMs: TEST_TIMEOUT_MS})],
+    ['requestDaemonUpdate', () => requestDaemonUpdate(TEST_REQUEST)],
     ['requestDaemonUpdate with cancellable', () =>
         requestDaemonUpdate(withCancellable())],
     ['requestDaemonUpdate reports daemon refusal', async () => {
@@ -190,21 +195,21 @@ const tests = [
             method: 'TriggerUpdate',
             request: {},
             response: {errorMsg: 'No enforced update is pending', success: false},
-        }, () => requestDaemonUpdate({timeoutMs: TEST_TIMEOUT_MS}));
+        }, () => requestDaemonUpdate(TEST_REQUEST));
         if (result.success || result.errorMessage !== 'No enforced update is pending' ||
             result.message !== 'No enforced update is pending')
             throw new Error('expected normalized TriggerUpdate refusal');
     }],
-    ['disconnectNetBird', () => disconnectNetBird({timeoutMs: TEST_TIMEOUT_MS})],
+    ['disconnectNetBird', () => disconnectNetBird(TEST_REQUEST)],
     ['disconnectNetBird with cancellable', () => disconnectNetBird(withCancellable())],
     ['disconnectNetBird returns an immediate disconnected state', async () => {
-        const result = await disconnectNetBird({timeoutMs: TEST_TIMEOUT_MS});
+        const result = await disconnectNetBird(TEST_REQUEST);
         if (result.status !== 'Disconnected')
             throw new Error('expected immediate Down state');
     }],
     ['getNetBirdConfig', async () => {
         const result = await getNetBirdConfig('Work Profile', {
-            timeoutMs: TEST_TIMEOUT_MS,
+            ...TEST_REQUEST,
         });
         if (result.config.managementUrl !== 'https://api.netbird.io')
             throw new Error('expected GetConfig response');
@@ -242,11 +247,11 @@ const tests = [
                 username: GLib.get_user_name(),
             },
             response: config,
-        }, () => getNetBirdConfig('profile-id', {timeoutMs: TEST_TIMEOUT_MS}));
+        }, () => getNetBirdConfig('profile-id', TEST_REQUEST));
         assertObjectEqual(result.config, config, 'GetConfig response');
     }],
     ['listNetworks', async () => {
-        const result = await listNetworks({timeoutMs: TEST_TIMEOUT_MS});
+        const result = await listNetworks(TEST_REQUEST);
         if (result.networks[0]?.id !== 'office')
             throw new Error('expected normalized network');
         if (result.networks[0]?.resolvedIps?.join(', ') !== '10.0.0.1, 10.0.0.2')
@@ -270,7 +275,7 @@ const tests = [
                     selected: true,
                 }, null],
             },
-        }, () => listNetworks({timeoutMs: TEST_TIMEOUT_MS}));
+        }, () => listNetworks(TEST_REQUEST));
         const network = result.networks[0];
         if (network.id !== 'exit-v4' || !network.isExitNode || !network.selected ||
             network.domains.join(',') !== 'example.internal' ||
@@ -282,7 +287,7 @@ const tests = [
         }, 'empty network normalization');
     }],
     ['getNetBirdFeatures', async () => {
-        const features = await getNetBirdFeatures({timeoutMs: TEST_TIMEOUT_MS});
+        const features = await getNetBirdFeatures(TEST_REQUEST);
         if (!features.disableProfiles || features.disableNetworks)
             throw new Error('expected normalized daemon feature policy');
     }],
@@ -296,7 +301,7 @@ const tests = [
                 disableProfiles: 0,
                 disableUpdateSettings: true,
             },
-        }, () => getNetBirdFeatures({timeoutMs: TEST_TIMEOUT_MS}));
+        }, () => getNetBirdFeatures(TEST_REQUEST));
         assertObjectEqual(features, {
             disableAdvancedView: true,
             disableNetworks: true,
@@ -305,22 +310,22 @@ const tests = [
         }, 'GetFeatures normalization');
     }],
     ['selectNetworks', () =>
-        selectNetworks(['office'], {timeoutMs: TEST_TIMEOUT_MS})],
+        selectNetworks(['office'], TEST_REQUEST)],
     ['selectNetworks supports replacement and all routes', () => withContract({
         method: 'SelectNetworks',
         request: {all: true, append: false, networkIDs: ['office', 'lab']},
     }, () => selectNetworks(['office', 'lab'], {
         all: true,
         append: false,
-        timeoutMs: TEST_TIMEOUT_MS,
+        ...TEST_REQUEST,
     }))],
     ['deselectNetworks', () =>
-        deselectNetworks([], {all: true, timeoutMs: TEST_TIMEOUT_MS})],
+        deselectNetworks([], {all: true, ...TEST_REQUEST})],
     ['deselectNetworks serializes selected route IDs', () => withContract({
         method: 'DeselectNetworks',
         request: {all: false, networkIDs: ['office', 'lab']},
-    }, () => deselectNetworks(['office', 'lab'], {timeoutMs: TEST_TIMEOUT_MS}))],
-    ['getNetBirdStatus', () => getNetBirdStatus({timeoutMs: TEST_TIMEOUT_MS})],
+    }, () => deselectNetworks(['office', 'lab'], TEST_REQUEST))],
+    ['getNetBirdStatus', () => getNetBirdStatus(TEST_REQUEST)],
     ['getNetBirdStatus with cancellable', () => getNetBirdStatus(withCancellable())],
     ['status model normalization', async () => {
         GLib.setenv('NETBIRD_FAKE_STATUS_JSON', JSON.stringify({
@@ -349,7 +354,7 @@ const tests = [
             status: 'Connected',
         }), true);
         try {
-            const result = await getNetBirdStatus({timeoutMs: TEST_TIMEOUT_MS});
+            const result = await getNetBirdStatus(TEST_REQUEST);
             if (result.snapshot.localPeer.fqdn !== 'desktop.example.net' ||
                 result.snapshot.localPeer.ipv4 !== '100.64.0.1' ||
                 result.snapshot.localPeer.ipv6 !== 'fd00::1' ||
@@ -472,6 +477,12 @@ const tests = [
     })],
     ['status subscription surfaces daemon stream errors', () =>
         assertSubscriptionError('stream-error', 'subscription rejected')],
+    ['a refused status stream keeps the daemon\'s refusal', () =>
+        assertSubscriptionRefusal('forbidden-session-held', 'forbidden-session-held')],
+    ['a refused status stream without a command keeps the summary', () =>
+        assertSubscriptionRefusal('forbidden-not-owner', 'forbidden-not-owner')],
+    ['a status stream refused mid-stream keeps the daemon\'s refusal', () =>
+        assertSubscriptionRefusal('stream-refused-chunked', 'forbidden-unowned')],
     ['status subscription rejects non-chunked responses', () =>
         assertSubscriptionError('stream-not-chunked', 'not chunked')],
     ['status subscription rejects invalid JSON frames', () =>
@@ -480,6 +491,47 @@ const tests = [
         assertSubscriptionError('stream-invalid-frame', 'invalid frame')],
     ['status subscription reports unexpected stream completion', () =>
         assertSubscriptionError('stream-empty', 'stream ended')],
+    ['a request without a Gio.Cancellable is refused', async () => {
+        for (const cancellable of [undefined, null, {}]) {
+            await assertRejects(
+                () => getNetBirdStatus({cancellable, timeoutMs: TEST_TIMEOUT_MS}),
+                'Gio.Cancellable');
+        }
+    }],
+    ['a subscription without a Gio.Cancellable is refused', () => {
+        for (const cancellable of [undefined, null, {}]) {
+            let thrown = null;
+            try {
+                subscribeNetBirdStatus({
+                    cancellable,
+                    onError: () => {},
+                    onStatus: () => {},
+                });
+            } catch (error) {
+                thrown = error;
+            }
+            if (!(thrown instanceof TypeError))
+                throw new Error(`expected a TypeError for ${cancellable}, got ${thrown}`);
+        }
+    }],
+    ['cancelling a request ends it as cancelled, not timed out', () =>
+        withResponseMode('timeout', async () => {
+            const cancellable = new Gio.Cancellable();
+            const request = getNetBirdStatus({cancellable, timeoutMs: 200});
+            GLib.timeout_add(GLib.PRIORITY_DEFAULT, 20, () => {
+                cancellable.cancel();
+                return GLib.SOURCE_REMOVE;
+            });
+            try {
+                await request;
+            } catch (error) {
+                if (error.timedOut ||
+                    !error.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED))
+                    throw new Error(`expected a cancellation, got ${error}`, {cause: error});
+                return;
+            }
+            throw new Error('a cancelled request succeeded');
+        })],
     ['an already cancelled request is cancelled, not timed out', async () => {
         const cancellable = new Gio.Cancellable();
         cancellable.cancel();
@@ -552,7 +604,7 @@ const tests = [
             throw new Error(`0.75.1 was not rejected as too old: ${rejection}`);
     }],
     ['listProfiles', async () => {
-        const result = await listProfiles({timeoutMs: TEST_TIMEOUT_MS});
+        const result = await listProfiles(TEST_REQUEST);
         if (result.activeProfile !== 'default')
             throw new Error('expected protobuf isActive field to select default');
         if (result.profiles[0]?.id !== 'profile-default')
@@ -569,16 +621,16 @@ const tests = [
                     {id: 'valid', isActive: false, name: 'Personal'},
                 ],
             },
-        }, () => listProfiles({timeoutMs: TEST_TIMEOUT_MS}));
+        }, () => listProfiles(TEST_REQUEST));
         if (result.activeProfile !== '' || result.profiles.length !== 1 ||
             result.profiles[0].name !== 'Personal' || result.profiles[0].selected)
             throw new Error('expected invalid profiles to be filtered');
     }],
     ['listProfiles with cancellable', () => listProfiles(withCancellable())],
-    ['addProfile', () => addProfile('Test Profile', {timeoutMs: TEST_TIMEOUT_MS})],
+    ['addProfile', () => addProfile('Test Profile', TEST_REQUEST)],
     ['addProfile with cancellable', () =>
         addProfile('Test Profile', withCancellable())],
-    ['removeProfile', () => removeProfile('Test Profile', {timeoutMs: TEST_TIMEOUT_MS})],
+    ['removeProfile', () => removeProfile('Test Profile', TEST_REQUEST)],
     ['removeProfile with cancellable', () =>
         removeProfile('Test Profile', withCancellable())],
     ['profile mutation responses preserve daemon data', async () => {
@@ -586,7 +638,7 @@ const tests = [
             method: 'AddProfile',
             request: {profileName: 'Personal', username: GLib.get_user_name()},
             response: {id: 'generated-profile-id'},
-        }, () => addProfile('Personal', {timeoutMs: TEST_TIMEOUT_MS}));
+        }, () => addProfile('Personal', TEST_REQUEST));
         if (added.profile !== 'Personal' || added.data.id !== 'generated-profile-id')
             throw new Error('expected AddProfile result data');
 
@@ -594,14 +646,14 @@ const tests = [
             method: 'RemoveProfile',
             request: {profileName: 'generated-profile-id', username: GLib.get_user_name()},
             response: {id: 'generated-profile-id'},
-        }, () => removeProfile('generated-profile-id', {timeoutMs: TEST_TIMEOUT_MS}));
+        }, () => removeProfile('generated-profile-id', TEST_REQUEST));
         if (removed.profile !== 'generated-profile-id' ||
             removed.data.id !== 'generated-profile-id')
             throw new Error('expected RemoveProfile result data');
     }],
     ['renameProfile', () => renameProfile(
-        'profile-work', 'Renamed Profile', {timeoutMs: TEST_TIMEOUT_MS})],
-    ['switchProfile', () => switchProfile('Work Profile', {timeoutMs: TEST_TIMEOUT_MS})],
+        'profile-work', 'Renamed Profile', TEST_REQUEST)],
+    ['switchProfile', () => switchProfile('Work Profile', TEST_REQUEST)],
     ['switchProfile with cancellable', () =>
         switchProfile('Work Profile', withCancellable())],
     ['switchProfile returns the requested active profile', async () => {
@@ -609,7 +661,7 @@ const tests = [
             method: 'SwitchProfile',
             request: {profileName: 'profile-id', username: GLib.get_user_name()},
             response: {id: 'profile-id'},
-        }, () => switchProfile('profile-id', {timeoutMs: TEST_TIMEOUT_MS}));
+        }, () => switchProfile('profile-id', TEST_REQUEST));
         if (result.activeProfile !== 'profile-id' || result.data.id !== 'profile-id')
             throw new Error('expected SwitchProfile result data');
     }],
@@ -617,7 +669,7 @@ const tests = [
         setNetBirdConfig({
             profileName: 'Work Profile',
             disableAutoConnect: true,
-        }, {timeoutMs: TEST_TIMEOUT_MS})],
+        }, TEST_REQUEST)],
     ['setNetBirdConfig serializes every UI-supported setting', () => withContract({
         method: 'SetConfig',
         request: {
@@ -672,11 +724,11 @@ const tests = [
         serverSSHAllowed: true,
         sshJWTCacheTTL: 900,
         wireguardPort: 51820,
-    }, {timeoutMs: TEST_TIMEOUT_MS}))],
+    }, TEST_REQUEST))],
     ['loginNetBird', async () => {
         const login = await loginNetBird({
             hostname: 'test-host',
-            timeoutMs: TEST_TIMEOUT_MS,
+            ...TEST_REQUEST,
         });
         if (!login.needsSsoLogin || login.userCode !== 'ABCD-EFGH' ||
             login.verificationUriComplete !== 'https://login.example/complete')
@@ -696,7 +748,7 @@ const tests = [
             hostname: 'birdbox',
             managementUrl: 'https://management.example',
             setupKey: 'TEST-SETUP-KEY',
-            timeoutMs: TEST_TIMEOUT_MS,
+            ...TEST_REQUEST,
         }));
         assertObjectEqual(result, {
             needsSsoLogin: false,
@@ -708,7 +760,7 @@ const tests = [
     ['waitForSsoLogin', async () => {
         const email = await waitForSsoLogin('ABCD-EFGH', {
             hostname: 'test-host',
-            timeoutMs: TEST_TIMEOUT_MS,
+            ...TEST_REQUEST,
         });
         if (email !== 'person@example.net')
             throw new Error('expected WaitSSOLogin email');
@@ -716,7 +768,7 @@ const tests = [
     ['waitForSsoLogin waits for the browser flow without a user code', async () => {
         const email = await waitForSsoLogin('', {
             hostname: 'test-host',
-            timeoutMs: TEST_TIMEOUT_MS,
+            ...TEST_REQUEST,
         });
         if (email !== 'person@example.net')
             throw new Error('expected WaitSSOLogin email for the PKCE flow');
@@ -730,16 +782,16 @@ const tests = [
     }],
     ['chunked response on keep-alive connection', () =>
         withResponseMode('keep-alive', () =>
-            getNetBirdStatus({timeoutMs: TEST_TIMEOUT_MS}))],
+            getNetBirdStatus(TEST_REQUEST))],
     ['chunked framing takes precedence over content length', () =>
         withResponseMode('chunked-with-content-length', () =>
-            getNetBirdStatus({timeoutMs: TEST_TIMEOUT_MS}))],
+            getNetBirdStatus(TEST_REQUEST))],
     ['connection-close response framing', () =>
         withResponseMode('unframed-close', () =>
-            createDebugBundle({timeoutMs: TEST_TIMEOUT_MS}))],
+            createDebugBundle(TEST_REQUEST))],
     ['empty success response is treated as an empty JSON message', async () => {
         const result = await withResponseMode('empty-success', () =>
-            createDebugBundle({timeoutMs: TEST_TIMEOUT_MS}));
+            createDebugBundle(TEST_REQUEST));
         assertObjectEqual(result.data, {}, 'empty response');
     }],
     ['non-JSON success body is rejected', () =>
@@ -758,12 +810,29 @@ const tests = [
         assertRejectsResponseMode('non-decimal-content-length', 'timed out', 100)],
     ['malformed chunk size', () =>
         assertRejectsResponseMode('malformed-chunk-size', 'chunk size')],
-    ['HTTP error message', () =>
-        assertPrivilegeRefusal()],
+    ['privilege refusal', () => assertDaemonRefusal('forbidden')],
+    ['session-held refusal', () => assertDaemonRefusal('forbidden-session-held')],
+    ['not-owner refusal has no command', () => assertDaemonRefusal('forbidden-not-owner')],
+    ['unowned-profile refusal carries the claim command', () =>
+        assertDaemonRefusal('forbidden-unowned')],
+    ['a refusal from another domain is not trusted', async () => {
+        try {
+            await withResponseMode('forbidden-foreign-domain', () =>
+                createDebugBundle(TEST_REQUEST));
+        } catch (error) {
+            if (!(error instanceof NetBirdDaemonError) || error.refusalReason ||
+                error.refusalCommand || error.message !== 'denied') {
+                throw new Error(`expected a plain refusal, got: ${error}`,
+                    {cause: error});
+            }
+            return;
+        }
+        throw new Error('expected the foreign refusal to reject');
+    }],
     ['ordinary HTTP JSON errors preserve method and status', async () => {
         try {
             await withResponseMode('server-error', () =>
-                createDebugBundle({timeoutMs: TEST_TIMEOUT_MS}));
+                createDebugBundle(TEST_REQUEST));
         } catch (error) {
             if (!(error instanceof NetBirdDaemonError) || error.method !== 'DebugBundle' ||
                 error.statusCode !== 500 || error.message !== 'daemon exploded') {
@@ -785,7 +854,7 @@ const tests = [
     ['request timeout', async () => {
         try {
             await withResponseMode('timeout', () =>
-                createDebugBundle({timeoutMs: 100}));
+                createDebugBundle({...TEST_REQUEST, timeoutMs: 100}));
         } catch (error) {
             if (!error.timedOut || error.statusText !== 'Timeout') {
                 throw new Error(`expected timeout metadata, got: ${error}`, {
@@ -799,7 +868,7 @@ const tests = [
     ['missing socket rejects without being mislabeled as a timeout', async () => {
         await withoutTestSocket(async () => {
             try {
-                await createDebugBundle({timeoutMs: TEST_TIMEOUT_MS});
+                await createDebugBundle(TEST_REQUEST);
             } catch (error) {
                 if (error instanceof NetBirdDaemonError && error.timedOut) {
                     throw new Error(
@@ -847,7 +916,7 @@ async function assertDoesNotThrow(name, callback) {
 async function assertStatusConnected(statusJson, expected) {
     GLib.setenv('NETBIRD_FAKE_STATUS_JSON', statusJson, true);
     try {
-        const status = await getNetBirdStatus({timeoutMs: TEST_TIMEOUT_MS});
+        const status = await getNetBirdStatus(TEST_REQUEST);
         if (status.connected !== expected)
             throw new Error(`expected connected=${expected}, got ${status.connected}`);
     } finally {
@@ -859,7 +928,7 @@ async function assertStatusProfileName(statusJson, expected) {
     GLib.setenv('NETBIRD_FAKE_STATUS_JSON', statusJson, true);
     GLib.setenv('NETBIRD_FAKE_ACTIVE_PROFILE', expected, true);
     try {
-        const status = await getNetBirdStatus({timeoutMs: TEST_TIMEOUT_MS});
+        const status = await getNetBirdStatus(TEST_REQUEST);
         if (status.profileName !== expected)
             throw new Error(`expected profileName=${expected}, got ${status.profileName}`);
     } finally {
@@ -871,7 +940,7 @@ async function assertStatusProfileName(statusJson, expected) {
 async function assertStatusDaemonVersion(statusJson, expected) {
     GLib.setenv('NETBIRD_FAKE_STATUS_JSON', statusJson, true);
     try {
-        const status = await getNetBirdStatus({timeoutMs: TEST_TIMEOUT_MS});
+        const status = await getNetBirdStatus(TEST_REQUEST);
         if (status.daemonVersion !== expected)
             throw new Error(`expected daemonVersion=${expected}, got ${status.daemonVersion}`);
     } finally {
@@ -985,7 +1054,7 @@ function canonicalize(value) {
 async function assertRejectsResponseMode(mode, expectedMessage, timeoutMs = TEST_TIMEOUT_MS) {
     try {
         await withResponseMode(mode, () =>
-            createDebugBundle({timeoutMs}));
+            createDebugBundle({...TEST_REQUEST, timeoutMs}));
     } catch (error) {
         if (!String(error).includes(expectedMessage)) {
             throw new Error(`expected "${expectedMessage}" error, got: ${error}`, {
@@ -998,40 +1067,107 @@ async function assertRejectsResponseMode(mode, expectedMessage, timeoutMs = TEST
     throw new Error(`expected ${mode} response to reject`);
 }
 
-async function assertPrivilegeRefusal() {
+const DAEMON_REFUSALS = {
+    // NetBird 0.76: a setting only root may change.
+    'forbidden': {
+        command: 'sudo netbird down; sudo netbird up --allow-server-ssh',
+        reason: 'PRIVILEGE_REQUIRED',
+        summary: 'Enabling the NetBird SSH server requires root.',
+    },
+    // NetBird 0.83 profile ownership: another user's live connection.
+    'forbidden-session-held': {
+        command: 'sudo netbird down',
+        reason: 'SESSION_HELD',
+        summary: 'Connecting is refused while another user has this machine connected.',
+    },
+    // NetBird 0.83 profile ownership: someone else's profile, nothing to run.
+    'forbidden-not-owner': {
+        command: '',
+        reason: 'NOT_PROFILE_OWNER',
+        summary: 'Changing the profile configuration is refused because the ' +
+            'profile it addresses belongs to another user.',
+    },
+    // NetBird 0.83 profile ownership: nobody has claimed the profile yet.
+    'forbidden-unowned': {
+        command: 'sudo netbird profile claim default',
+        reason: 'PROFILE_UNOWNED',
+        summary: 'Connecting is refused because the profile it addresses has ' +
+            'no owner on record. An explicit claim of the profile is needed.',
+    },
+};
+
+function assertSubscriptionRefusal(responseMode, refusalKey) {
+    const expected = DAEMON_REFUSALS[refusalKey];
+    return withResponseMode(responseMode, () => new Promise((resolve, reject) => {
+        const cancellable = new Gio.Cancellable();
+        const timeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, TEST_TIMEOUT_MS, () => {
+            cancellable.cancel();
+            reject(new Error(`subscription did not report ${responseMode}`));
+            return GLib.SOURCE_REMOVE;
+        });
+        subscribeNetBirdStatus({
+            cancellable,
+            onError: error => {
+                GLib.Source.remove(timeoutId);
+                cancellable.cancel();
+                if (!(error instanceof NetBirdDaemonError) || error.statusCode !== 403 ||
+                    error.refusalReason !== expected.reason ||
+                    error.refusalSummary !== expected.summary ||
+                    error.refusalCommand !== expected.command)
+                    reject(new Error(`refusal was lost: ${error} (${error.refusalReason})`));
+                else
+                    resolve();
+            },
+            onStatus: () => {
+                GLib.Source.remove(timeoutId);
+                cancellable.cancel();
+                reject(new Error(`unexpected status from ${responseMode}`));
+            },
+        });
+    }));
+}
+
+async function assertDaemonRefusal(mode) {
+    const expected = DAEMON_REFUSALS[mode];
     try {
-        await withResponseMode('forbidden', () =>
+        await withResponseMode(mode, () =>
             setNetBirdConfig({
                 profileName: 'Work Profile',
                 disableAutoConnect: true,
-            }, {timeoutMs: TEST_TIMEOUT_MS}));
+            }, TEST_REQUEST));
     } catch (error) {
         if (!(error instanceof NetBirdDaemonError)) {
             throw new Error(`expected NetBirdDaemonError, got: ${error}`, {
                 cause: error,
             });
         }
-        if (!error.privilegeRequired)
-            throw new Error('expected a structured privilege refusal', {cause: error});
-        if (error.privilegeSummary !== 'Enabling the NetBird SSH server requires root.') {
-            throw new Error(
-                `unexpected privilege summary: ${error.privilegeSummary}`,
+        if (error.refusalReason !== expected.reason) {
+            throw new Error(`unexpected refusal reason: ${error.refusalReason}`,
                 {cause: error});
         }
-        if (error.privilegeCommand !== 'sudo netbird down; sudo netbird up --allow-server-ssh') {
-            throw new Error(
-                `unexpected privilege command: ${error.privilegeCommand}`,
+        if (error.privilegeRequired !== (expected.reason === 'PRIVILEGE_REQUIRED')) {
+            throw new Error(`unexpected privilegeRequired: ${error.privilegeRequired}`,
                 {cause: error});
         }
-        if (!error.message.includes(error.privilegeCommand)) {
-            throw new Error(
-                'copyable command was not included in the error message',
+        if (error.refusalSummary !== expected.summary) {
+            throw new Error(`unexpected refusal summary: ${error.refusalSummary}`,
+                {cause: error});
+        }
+        if (error.refusalCommand !== expected.command) {
+            throw new Error(`unexpected refusal command: ${error.refusalCommand}`,
+                {cause: error});
+        }
+        const message = expected.command
+            ? `${expected.summary}\n\n${expected.command}`
+            : expected.summary;
+        if (error.message !== message) {
+            throw new Error(`unexpected refusal message: ${error.message}`,
                 {cause: error});
         }
         return;
     }
 
-    throw new Error('expected NetBird 0.76 privilege refusal');
+    throw new Error(`expected a ${expected.reason} refusal`);
 }
 
 class FakeNetBirdJsonServer {
@@ -1129,20 +1265,34 @@ class FakeNetBirdJsonServer {
         }
         if (responseMode === 'unframed-close')
             return {body: {}, omitFraming: true, statusCode: 200};
-        if (responseMode === 'forbidden') {
+        if (responseMode in DAEMON_REFUSALS) {
+            const {command, reason, summary} = DAEMON_REFUSALS[responseMode];
+            const metadata = command ? {command, summary} : {summary};
             return {
                 body: {
                     code: 7,
                     details: [{
                         '@type': 'type.googleapis.com/google.rpc.ErrorInfo',
                         domain: 'daemon.netbird.io',
-                        metadata: {
-                            command: 'sudo netbird down; sudo netbird up --allow-server-ssh',
-                            summary: 'Enabling the NetBird SSH server requires root.',
-                        },
-                        reason: 'PRIVILEGE_REQUIRED',
+                        metadata,
+                        reason,
                     }],
-                    message: 'Enabling the NetBird SSH server requires root.',
+                    message: command ? `${summary}\n\n${command}` : summary,
+                },
+                statusCode: 403,
+            };
+        }
+        if (responseMode === 'forbidden-foreign-domain') {
+            return {
+                body: {
+                    code: 7,
+                    details: [{
+                        '@type': 'type.googleapis.com/google.rpc.ErrorInfo',
+                        domain: 'example.com',
+                        metadata: {command: 'sudo netbird down', summary: 'nope'},
+                        reason: 'SESSION_HELD',
+                    }],
+                    message: 'denied',
                 },
                 statusCode: 403,
             };
@@ -1195,6 +1345,26 @@ class FakeNetBirdJsonServer {
         }
 
         if (method === 'SubscribeStatus') {
+            // grpc-gateway's form once a stream has started: {"error": status}.
+            if (responseMode === 'stream-refused-chunked') {
+                const {command, reason, summary} = DAEMON_REFUSALS['forbidden-unowned'];
+                return {
+                    body: {
+                        error: {
+                            code: 7,
+                            details: [{
+                                '@type': 'type.googleapis.com/google.rpc.ErrorInfo',
+                                domain: 'daemon.netbird.io',
+                                metadata: {command, summary},
+                                reason,
+                            }],
+                            message: `${summary}\n\n${command}`,
+                        },
+                    },
+                    chunked: true,
+                    statusCode: 403,
+                };
+            }
             if (responseMode === 'stream-error') {
                 return {
                     streamFrames: [{error: {message: 'subscription rejected'}}],

@@ -5,20 +5,28 @@ the extension. It uses a real Unix-domain socket and HTTP/1.1 bytes, with a
 small in-process daemon fixture. Requests are checked after JSON decoding and
 responses pass through the production transport and normalization code.
 The 21 method contracts were checked against NetBird
-[`v0.77.0` `daemon.proto`](https://github.com/netbirdio/netbird/blob/v0.77.0/client/proto/daemon.proto)
-(SHA-256 `325554187c103f46be58cdbf835ae0877f492d45370c57489afff931e049f89e`).
+[`v0.84.1` `daemon.proto`](https://github.com/netbirdio/netbird/blob/v0.84.1/client/proto/daemon.proto)
+(SHA-256 `fe9c2302e421cbb964a17abe01bc2cd077aa93772d7f04c82c2f707a1dcb175e`).
+Between `v0.77.0` and `v0.84.1` the proto only added fields and RPCs and
+deprecated the unused forwarding-rules API; no field the extension sends or
+reads was removed or renamed. The additions the extension does not use are
+the VNC server settings and approval prompts (`serverVNCAllowed`,
+`disableVNCApproval`, `RespondApproval`), `remoteJobsAllowed`, local metrics,
+`ClaimProfile`, and `Profile.owners`.
 
 Run it with:
 
 ```sh
 gjs -m tests/api.test.js
 gjs -m tests/settings-controller.test.js
+gjs -m tests/main-controller.test.js
 gjs -m tests/status-controller.test.js
 ```
 
-This currently runs 112 isolated cases: 93 transport, contract, and model cases,
-11 Settings-controller readback, policy, recovery, and lifecycle cases, and eight
-Shell-controller policy, profile, and session cases. On an enrolled test guest, run the basic
+This currently runs 137 isolated cases: 108 transport, contract, and model cases,
+11 Settings-controller readback, policy, recovery, and lifecycle cases, three
+window-controller cases, and 15 Shell-controller policy, profile, session, and
+profile-ownership cases. On an enrolled test guest, run the basic
 reversible production-daemon checks with:
 
 ```sh
@@ -65,6 +73,18 @@ are restored.
 | `GetFeatures` | Every daemon policy flag and protobuf truth-value normalization |
 | `DebugBundle` | Defaults, every exposed option, result fields, cancellable, and close-delimited response |
 | `TriggerUpdate` | Success, daemon refusal/error text, and cancellable |
+
+## Live NetBird 0.84.0 results
+
+Run on 2026-12-03 against an enrolled NetBird 0.84.0 client (profile ownership
+and IPC authorization active), read-only checks only:
+
+- `live-api.test.js` without mutations: 6/6 pass (`Status` with
+  `GetActiveProfile`, `ListProfiles`, `GetConfig`, `GetFeatures`,
+  `ListNetworks`, and the first `SubscribeStatus` snapshot). The console user's
+  identity is forwarded through the JSON gateway, so no claim was needed.
+- The mutation checks and the full `live-features.test.js` matrix have not
+  been re-run on 0.83 or later yet.
 
 ## Live NetBird 0.80.0 results
 
@@ -129,8 +149,29 @@ shows `Setting Could Not Be Saved` if the daemon does not apply the value.
 Transport coverage applies to all unary methods: required method/path/headers,
 UTF-8 content length, content-length and chunked responses, chunk precedence,
 connection-close framing, empty messages, invalid JSON, malformed status and
-chunk lines, truncated and oversized bodies, HTTP errors, structured
-`PRIVILEGE_REQUIRED` details, missing sockets, timeouts, and cancellation.
+chunk lines, truncated and oversized bodies, HTTP errors, structured daemon
+refusals, missing sockets, timeouts, and cancellation. Every request must carry
+a `Gio.Cancellable`; a request or subscription without one is refused before
+anything is sent, and cancelling one removes its timeout source.
 
-The isolated 99-case suite deliberately uses non-secret test placeholders. It
+Structured refusals are `PermissionDenied` responses with a
+`daemon.netbird.io` `ErrorInfo` detail, for unary calls and for a refused
+`SubscribeStatus` in both grpc-gateway forms (a plain status body, or an
+`{"error": …}` chunk). The suite covers all four reasons the
+daemon sends: `PRIVILEGE_REQUIRED` (0.76), and the 0.83 profile-ownership
+reasons `SESSION_HELD`, `NOT_PROFILE_OWNER` (no command), and
+`PROFILE_UNOWNED` (carries the `netbird profile claim` command). A detail from
+any other domain is ignored.
+
+When the daemon refuses the status stream for one of the three ownership
+reasons, both controllers move to a matching state (`InUse`,
+`ProfileNotYours`, `ProfileUnclaimed`) that keeps the daemon's summary and
+command, instead of reporting a missing socket. Connecting is blocked in all
+three, and profile switching only in `InUse`. A refresh, opening Quick
+Settings, or a successful profile switch retries the stream at once, without
+opening a second one, and
+the window keeps the refusal rather than showing another user's state from
+`Status`.
+
+The isolated 105-case suite deliberately uses non-secret test placeholders. It
 never contacts a management server and cannot alter an enrolled NetBird peer.

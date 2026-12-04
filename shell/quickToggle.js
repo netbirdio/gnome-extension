@@ -75,6 +75,16 @@ export const NetBirdToggle = GObject.registerClass({
             this,
             this.connect('clicked', () => void this._toggleConnection()),
         ]);
+        // Opening Quick Settings is when people look at the tile, so a refused
+        // stream (another user, a profile change) is retried then.
+        const quickSettingsMenu = Main.panel.statusArea.quickSettings.menu;
+        this._signalIds.push([
+            quickSettingsMenu,
+            quickSettingsMenu.connect('open-state-changed', (_menu, open) => {
+                if (open)
+                    this._controller.retryStatus();
+            }),
+        ]);
         this._signalIds.push([
             this.menu,
             this.menu.connect('open-state-changed', (_menu, open) => {
@@ -131,7 +141,10 @@ export const NetBirdToggle = GObject.registerClass({
         this._rebuildProfiles(profiles);
         // Shell stops resyncing a section's items after the first one becomes
         // sensitive, so later profiles would stay grayed out.
-        const offline = OFFLINE_STATES.includes(snapshot.state);
+        // Profiles are this user's own; only another user's live connection
+        // stops a switch (see DaemonController.selectProfile).
+        const offline = OFFLINE_STATES.includes(snapshot.state) ||
+            snapshot.state === 'InUse';
         for (const item of this._profileItems)
             item.setSensitive(!busy && !offline);
         this._refreshItem.setSensitive(!busy);

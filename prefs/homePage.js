@@ -8,7 +8,7 @@ import Gtk from 'gi://Gtk';
 import Pango from 'gi://Pango';
 
 import {versionErrorMessage} from '../netbird/client.js';
-import {OFFLINE_STATES, statusLabel} from '../netbird/controller.js';
+import {ACCESS_STATES, OFFLINE_STATES, statusLabel} from '../netbird/controller.js';
 import {hostAddress} from '../netbird/normalize.js';
 import {
     createCheckedStringFactory,
@@ -25,7 +25,8 @@ export function createHomePage(actions) {
         revealed: false,
         title: 'Finish setting up NetBird',
     });
-    banner.connect('button-clicked', actions.onSocketHelp);
+    let bannerSnapshot = null;
+    banner.connect('button-clicked', () => actions.onBannerHelp(bannerSnapshot));
     root.append(banner);
 
     const scrolled = new Gtk.ScrolledWindow({
@@ -140,11 +141,14 @@ export function createHomePage(actions) {
     return {
         root,
         update({busy, features = {}, networks, snapshot}) {
+            bannerSnapshot = snapshot;
             updateBanner(banner, snapshot);
             suppressConnection = true;
             connectionSwitch.active = snapshot.connected || snapshot.state === 'Connecting';
             suppressConnection = false;
-            connectionSwitch.sensitive = !busy && !OFFLINE_STATES.includes(snapshot.state);
+            connectionSwitch.sensitive = !busy &&
+                !OFFLINE_STATES.includes(snapshot.state) &&
+                !ACCESS_STATES.includes(snapshot.state);
 
             stateLabel.label = statusLabel(snapshot.state);
             setDetail(fqdnLabel, snapshot.connected ? snapshot.localPeer.fqdn : '');
@@ -171,11 +175,21 @@ export function createHomePage(actions) {
     };
 }
 
+const ACCESS_BANNERS = {
+    InUse: ['Another user is connected to NetBird on this computer', 'Details'],
+    ProfileNotYours: ['The active NetBird profile belongs to another user', 'Details'],
+    ProfileUnclaimed: ['The active NetBird profile has no owner yet', 'Show Me How'],
+};
+
 // Setup and updates are both done outside the extension; only setup has
-// a command to show.
+// a command to show. Profile-ownership refusals show the daemon's own
+// explanation and, when it gives one, its command.
 function updateBanner(banner, snapshot) {
-    banner.revealed = OFFLINE_STATES.includes(snapshot.state);
-    if (snapshot.state === 'UpdateRequired') {
+    banner.revealed = OFFLINE_STATES.includes(snapshot.state) ||
+        ACCESS_STATES.includes(snapshot.state);
+    if (ACCESS_STATES.includes(snapshot.state)) {
+        [banner.title, banner.button_label] = ACCESS_BANNERS[snapshot.state];
+    } else if (snapshot.state === 'UpdateRequired') {
         banner.title = versionErrorMessage(snapshot.daemonVersion);
         banner.button_label = null;
     } else {

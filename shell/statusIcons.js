@@ -6,8 +6,12 @@ const STATE_ICON_FILES = {
     Connected: 'netbird-systemtray-connected-symbolic.svg',
     Connecting: 'netbird-systemtray-connecting-symbolic.svg',
     Idle: 'netbird-systemtray-disconnected-symbolic.svg',
+    // Nothing is broken; this user just cannot use NetBird right now.
+    InUse: 'netbird-systemtray-disconnected-symbolic.svg',
     LoginFailed: 'netbird-systemtray-needs-login-symbolic.svg',
     NeedsLogin: 'netbird-systemtray-needs-login-symbolic.svg',
+    ProfileNotYours: 'netbird-systemtray-disconnected-symbolic.svg',
+    ProfileUnclaimed: 'netbird-systemtray-disconnected-symbolic.svg',
     SessionExpired: 'netbird-systemtray-needs-login-symbolic.svg',
     Unavailable: 'netbird-systemtray-error-symbolic.svg',
     UpdateRequired: 'netbird-systemtray-error-symbolic.svg',

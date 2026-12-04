@@ -42,7 +42,10 @@ export class MainController extends DaemonController {
             if (this._client.cancelled)
                 return;
 
-            this._snapshot = status.snapshot;
+            // Status answers any local user, but while the stream is refused it
+            // describes someone else's connection; keep the refusal instead.
+            if (!this._accessRefused())
+                this._snapshot = status.snapshot;
             this._profileName = profiles.activeProfile;
             this._profiles = profiles.profiles;
             this._networks = networks.networks;
@@ -60,6 +63,8 @@ export class MainController extends DaemonController {
 
         this._setBusy(true);
         try {
+            if (this._accessRefused())
+                return;
             if (this._snapshot.connected || this._snapshot.state === 'Connecting')
                 await this._client.disconnect();
             else if (this._needsLogin())

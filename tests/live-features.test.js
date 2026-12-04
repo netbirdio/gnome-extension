@@ -28,6 +28,11 @@ import {
 } from '../netbird/client.js';
 
 const TIMEOUT_MS = 15000;
+// The cancellable is never cancelled: daemon calls require one.
+const REQUEST = Object.freeze({
+    cancellable: new Gio.Cancellable(),
+    timeoutMs: TIMEOUT_MS,
+});
 const STATE_TIMEOUT_SECONDS = 45;
 const MANAGEMENT_URL = GLib.getenv('NETBIRD_TEST_MANAGEMENT_URL') || '';
 const SETUP_KEY_FILE = GLib.getenv('NETBIRD_TEST_SETUP_KEY_FILE') || '';
@@ -82,9 +87,9 @@ async function main() {
         throw new Error('Set NETBIRD_LIVE_FULL=1 to authorize reversible mutations');
 
     const originalStatus = await run('Status and GetActiveProfile', () =>
-        getNetBirdStatus({timeoutMs: TIMEOUT_MS}));
+        getNetBirdStatus(REQUEST));
     const originalProfiles = await run('ListProfiles', () =>
-        listProfiles({timeoutMs: TIMEOUT_MS}));
+        listProfiles(REQUEST));
     const originalProfile = originalProfiles.profiles.find(profile => profile.isActive);
     const originalHandle = originalProfile?.id || originalProfile?.name ||
         originalStatus.profileName;
@@ -92,8 +97,8 @@ async function main() {
         throw new Error('daemon did not report an active profile');
 
     await run('GetConfig', () =>
-        getNetBirdConfig(originalHandle, {timeoutMs: TIMEOUT_MS}));
-    await run('GetFeatures', () => getNetBirdFeatures({timeoutMs: TIMEOUT_MS}));
+        getNetBirdConfig(originalHandle, REQUEST));
+    await run('GetFeatures', () => getNetBirdFeatures(REQUEST));
     await run('SubscribeStatus', firstStatusSnapshot);
     await testSettings(originalHandle);
     await keepTesting('Networks feature group', testNetworks);
@@ -108,7 +113,7 @@ async function main() {
     await keepTesting('Connection feature group', () =>
         testConnectionCycle(originalHandle, originalStatus.status));
 
-    const restoredProfiles = await listProfiles({timeoutMs: TIMEOUT_MS});
+    const restoredProfiles = await listProfiles(REQUEST);
     const restored = restoredProfiles.profiles.find(profile => profile.isActive);
     if (restored?.id !== originalProfile?.id || restored?.name !== originalProfile?.name)
         throw new Error('active profile was not restored');
@@ -126,7 +131,7 @@ async function testSettings(profileHandle) {
 }
 
 async function testSetting(profileHandle, setting) {
-    const before = await getNetBirdConfig(profileHandle, {timeoutMs: TIMEOUT_MS});
+    const before = await getNetBirdConfig(profileHandle, REQUEST);
     const readField = setting.read ?? setting.api;
     if (!(readField in before.config))
         throw new Error(`${setting.label} is missing from GetConfig`);
@@ -145,7 +150,7 @@ async function testSetting(profileHandle, setting) {
             await setNetBirdConfig({
                 [setting.api]: candidate.value,
                 profileName: profileHandle,
-            }, {timeoutMs: TIMEOUT_MS});
+            }, REQUEST);
             changed = !sameValue(candidate.value, original);
         } catch (error) {
             if (error instanceof NetBirdDaemonError && error.privilegeRequired) {
@@ -155,11 +160,11 @@ async function testSetting(profileHandle, setting) {
             throw error;
         }
 
-        let after = await getNetBirdConfig(profileHandle, {timeoutMs: TIMEOUT_MS});
+        let after = await getNetBirdConfig(profileHandle, REQUEST);
         if (!sameValue(after.config[readField], candidate.value) &&
             RECONNECT_SETTINGS.has(setting.api)) {
             await reconnectIfConnected(profileHandle);
-            after = await getNetBirdConfig(profileHandle, {timeoutMs: TIMEOUT_MS});
+            after = await getNetBirdConfig(profileHandle, REQUEST);
         }
         if (!sameValue(after.config[readField], candidate.value)) {
             throw new Error(
@@ -174,9 +179,9 @@ async function testSetting(profileHandle, setting) {
         await setNetBirdConfig({
             [setting.api]: original,
             profileName: profileHandle,
-        }, {timeoutMs: TIMEOUT_MS});
+        }, REQUEST);
         const restored = await getNetBirdConfig(
-            profileHandle, {timeoutMs: TIMEOUT_MS});
+            profileHandle, REQUEST);
         if (!sameValue(restored.config[readField], original))
             throw new Error(`${setting.label} was not restored`);
     }
@@ -186,12 +191,12 @@ async function testSetting(profileHandle, setting) {
 }
 
 async function reconnectIfConnected(profileHandle) {
-    const status = await getNetBirdStatus({timeoutMs: TIMEOUT_MS});
+    const status = await getNetBirdStatus(REQUEST);
     if (status.status !== 'Connected' && status.status !== 'Connecting')
         return;
-    await disconnectNetBird({timeoutMs: TIMEOUT_MS});
+    await disconnectNetBird(REQUEST);
     await waitForState('Idle');
-    await connectNetBird({profileName: profileHandle, timeoutMs: TIMEOUT_MS});
+    await connectNetBird({profileName: profileHandle, ...REQUEST});
     await waitForState('Connected');
 }
 
@@ -228,7 +233,7 @@ function sameValue(left, right) {
 
 async function testNetworks() {
     const initial = await run('ListNetworks', () =>
-        listNetworks({timeoutMs: TIMEOUT_MS}));
+        listNetworks(REQUEST));
     const route = initial.networks.find(network => network.id && !network.isExitNode) ||
         initial.networks.find(network => network.id);
     if (!route) {
@@ -239,16 +244,16 @@ async function testNetworks() {
     try {
         if (route.selected) {
             await run('DeselectNetworks', () =>
-                deselectNetworks([route.id], {timeoutMs: TIMEOUT_MS}));
+                deselectNetworks([route.id], REQUEST));
             await assertNetworkSelection(route.id, false);
             await run('SelectNetworks restore', () =>
-                selectNetworks([route.id], {append: true, timeoutMs: TIMEOUT_MS}));
+                selectNetworks([route.id], {append: true, ...REQUEST}));
         } else {
             await run('SelectNetworks', () =>
-                selectNetworks([route.id], {append: true, timeoutMs: TIMEOUT_MS}));
+                selectNetworks([route.id], {append: true, ...REQUEST}));
             await assertNetworkSelection(route.id, true);
             await run('DeselectNetworks restore', () =>
-                deselectNetworks([route.id], {timeoutMs: TIMEOUT_MS}));
+                deselectNetworks([route.id], REQUEST));
         }
         await assertNetworkSelection(route.id, route.selected);
     } catch (error) {
@@ -258,18 +263,18 @@ async function testNetworks() {
 }
 
 async function restoreNetwork(route) {
-    const current = await listNetworks({timeoutMs: TIMEOUT_MS});
+    const current = await listNetworks(REQUEST);
     const selected = current.networks.find(network => network.id === route.id)?.selected;
     if (selected === route.selected)
         return;
     if (route.selected)
-        await selectNetworks([route.id], {append: true, timeoutMs: TIMEOUT_MS});
+        await selectNetworks([route.id], {append: true, ...REQUEST});
     else
-        await deselectNetworks([route.id], {timeoutMs: TIMEOUT_MS});
+        await deselectNetworks([route.id], REQUEST);
 }
 
 async function assertNetworkSelection(id, expected) {
-    const networks = await listNetworks({timeoutMs: TIMEOUT_MS});
+    const networks = await listNetworks(REQUEST);
     const route = networks.networks.find(network => network.id === id);
     if (!route || route.selected !== expected)
         throw new Error(`network ${id} selected=${route?.selected}; expected ${expected}`);
@@ -279,13 +284,13 @@ async function testDiagnostics() {
     const bundle = await run('DebugBundle', () => createDebugBundle({
         anonymize: true,
         systemInfo: false,
-        timeoutMs: TIMEOUT_MS,
+        ...REQUEST,
     }));
     if (!bundle.data.path && !bundle.data.uploadedKey)
         throw new Error('DebugBundle returned no path or upload key');
 
     const update = await run('TriggerUpdate', () =>
-        requestDaemonUpdate({timeoutMs: TIMEOUT_MS}));
+        requestDaemonUpdate(REQUEST));
     if (typeof update.success !== 'boolean')
         throw new Error('TriggerUpdate returned no success flag');
 }
@@ -293,6 +298,7 @@ async function testDiagnostics() {
 async function testInvalidSsoWait() {
     try {
         await waitForSsoLogin('INVALID-LIVE-TEST-CODE', {
+            ...REQUEST,
             hostname: GLib.get_host_name(),
             timeoutMs: 1000,
         });
@@ -312,23 +318,24 @@ async function testDisposableProfile(originalHandle, originalState) {
     try {
         if (originalState === 'Connected' || originalState === 'Connecting') {
             await run('Down before disposable profile', () =>
-                disconnectNetBird({timeoutMs: TIMEOUT_MS}));
+                disconnectNetBird(REQUEST));
             await waitForState('Idle');
         }
 
         const added = await run('AddProfile', () =>
-            addProfile(firstName, {timeoutMs: TIMEOUT_MS}));
+            addProfile(firstName, REQUEST));
         temporaryHandle = String(added.data.id ?? '');
         if (!temporaryHandle)
             throw new Error('AddProfile returned no profile ID');
 
         await run('RenameProfile', () => renameProfile(
-            temporaryHandle, secondName, {timeoutMs: TIMEOUT_MS}));
+            temporaryHandle, secondName, REQUEST));
         await run('SwitchProfile disposable', () =>
-            switchProfile(temporaryHandle, {timeoutMs: TIMEOUT_MS}));
+            switchProfile(temporaryHandle, REQUEST));
 
         const setupKey = readSecretFile(SETUP_KEY_FILE);
         const login = await run('Login disposable profile', () => loginNetBird({
+            ...REQUEST,
             managementUrl: MANAGEMENT_URL,
             setupKey,
             timeoutMs: 60000,
@@ -338,11 +345,11 @@ async function testDisposableProfile(originalHandle, originalState) {
 
         await run('Up disposable profile', () => connectNetBird({
             profileName: temporaryHandle,
-            timeoutMs: TIMEOUT_MS,
+            ...REQUEST,
         }));
         await waitForState('Connected');
         await run('Logout disposable profile', () =>
-            deregisterProfile(temporaryHandle, {timeoutMs: TIMEOUT_MS}));
+            deregisterProfile(temporaryHandle, REQUEST));
     } finally {
         await restoreOriginalProfile(originalHandle, originalState, temporaryHandle);
     }
@@ -360,14 +367,14 @@ function readSecretFile(path) {
 
 async function restoreOriginalProfile(originalHandle, originalState, temporaryHandle) {
     try {
-        await disconnectNetBird({timeoutMs: TIMEOUT_MS});
+        await disconnectNetBird(REQUEST);
     } catch {
         // The disposable profile may already be logged out and idle.
     }
-    await switchProfile(originalHandle, {timeoutMs: TIMEOUT_MS});
+    await switchProfile(originalHandle, REQUEST);
     if (temporaryHandle) {
         try {
-            await removeProfile(temporaryHandle, {timeoutMs: TIMEOUT_MS});
+            await removeProfile(temporaryHandle, REQUEST);
             print('ok RemoveProfile disposable cleanup');
         } catch (error) {
             printerr(`not ok RemoveProfile disposable cleanup: ${error}`);
@@ -375,7 +382,7 @@ async function restoreOriginalProfile(originalHandle, originalState, temporaryHa
         }
     }
     if (originalState === 'Connected' || originalState === 'Connecting') {
-        await connectNetBird({profileName: originalHandle, timeoutMs: TIMEOUT_MS});
+        await connectNetBird({profileName: originalHandle, ...REQUEST});
         await waitForState('Connected');
     }
 }
@@ -383,21 +390,21 @@ async function restoreOriginalProfile(originalHandle, originalState, temporaryHa
 async function testConnectionCycle(profileHandle, originalState) {
     if (originalState === 'Connected' || originalState === 'Connecting') {
         await run('Down connection cycle', () =>
-            disconnectNetBird({timeoutMs: TIMEOUT_MS}));
+            disconnectNetBird(REQUEST));
         await run('Status reaches Idle', () => waitForState('Idle'));
         await run('Up connection cycle', () => connectNetBird({
             profileName: profileHandle,
-            timeoutMs: TIMEOUT_MS,
+            ...REQUEST,
         }));
         await run('Status reaches Connected', () => waitForState('Connected'));
     } else if (originalState === 'Idle') {
         await run('Up connection cycle', () => connectNetBird({
             profileName: profileHandle,
-            timeoutMs: TIMEOUT_MS,
+            ...REQUEST,
         }));
         await run('Status reaches Connected', () => waitForState('Connected'));
         await run('Down connection cycle', () =>
-            disconnectNetBird({timeoutMs: TIMEOUT_MS}));
+            disconnectNetBird(REQUEST));
         await run('Status reaches Idle', () => waitForState('Idle'));
     } else {
         print(`ok connection cycle skipped from ${originalState}`);
@@ -443,7 +450,7 @@ async function waitForState(expected) {
         STATE_TIMEOUT_SECONDS * GLib.USEC_PER_SEC;
     let last = '';
     while (GLib.get_monotonic_time() < deadline) {
-        const status = await getNetBirdStatus({timeoutMs: TIMEOUT_MS});
+        const status = await getNetBirdStatus(REQUEST);
         last = status.status;
         if (last === expected)
             return status;

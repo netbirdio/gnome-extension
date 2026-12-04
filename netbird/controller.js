@@ -12,13 +12,25 @@ const RECONNECT_DELAYS_SECONDS = [1, 2, 5, 10, 30];
 export const LOGIN_STATES = ['NeedsLogin', 'LoginFailed', 'SessionExpired'];
 // States in which the daemon cannot take commands.
 export const OFFLINE_STATES = ['Unavailable', 'UpdateRequired'];
+// NetBird 0.83+ profile ownership: the daemon answers, but refuses to let this
+// user follow or control the active profile. Each comes from the reason the
+// daemon gave for refusing the status stream.
+const REFUSAL_STATES = {
+    NOT_PROFILE_OWNER: 'ProfileNotYours',
+    PROFILE_UNOWNED: 'ProfileUnclaimed',
+    SESSION_HELD: 'InUse',
+};
+export const ACCESS_STATES = Object.values(REFUSAL_STATES);
 
 const STATUS_LABELS = {
     Connected: 'Connected',
     Connecting: 'Connecting…',
     Idle: 'Disconnected',
     LoginFailed: 'Sign-in failed',
+    InUse: 'In use by another user',
     NeedsLogin: 'Sign in required',
+    ProfileNotYours: 'Another user’s profile',
+    ProfileUnclaimed: 'Profile needs an owner',
     SessionExpired: 'Session expired',
     Unavailable: 'Finish setup',
     UpdateRequired: 'Update NetBird',
@@ -28,13 +40,16 @@ export function statusLabel(state) {
     return STATUS_LABELS[state] ?? state;
 }
 
-export function offlineSnapshot(state = 'Unavailable', previous = null, daemonVersion) {
+export function offlineSnapshot(state = 'Unavailable', previous = null, daemonVersion,
+    refusal = null) {
     return {
         connected: false,
         daemonVersion: daemonVersion ?? previous?.daemonVersion ?? '',
         localPeer: previous?.localPeer ?? {fqdn: '', ipv4: '', ipv6: ''},
         networksRevision: previous?.networksRevision ?? 0,
         peers: previous?.peers ?? [],
+        // The daemon's own explanation and fix, for the access states.
+        refusal,
         sessionExpiresAt: previous?.sessionExpiresAt ?? 0,
         state,
     };
@@ -58,6 +73,7 @@ export class DaemonController {
         this._reconnectSourceId = 0;
         this._refreshPromise = null;
         this._snapshot = offlineSnapshot();
+        this._subscribed = false;
     }
 
     get state() {
@@ -81,6 +97,10 @@ export class DaemonController {
         if (this._client.cancelled)
             return Promise.resolve();
 
+        // A refresh is a request for current state, so a refused or lost
+        // status stream is retried now instead of after its backoff.
+        this._resubscribeNow();
+
         // Callers that need fresh data (such as connect) share one request.
         this._refreshPromise ??= this._refresh().finally(() => {
             this._refreshPromise = null;
@@ -88,10 +108,19 @@ export class DaemonController {
         return this._refreshPromise;
     }
 
+    // Retries a refused or lost status stream now rather than after its
+    // backoff. A live stream is left alone, so this costs nothing normally.
+    retryStatus() {
+        this._resubscribeNow();
+    }
+
     async selectProfile(profileId) {
         const profile = this._profiles.find(item => item.id === profileId);
+        // Profiles are this user's own, so switching to one is allowed unless
+        // another user's connection is up.
         if (!profile || profile.isActive || this._busy ||
-            this._client.cancelled || this._isOffline())
+            this._client.cancelled || this._isOffline() ||
+            this._snapshot.state === 'InUse')
             return;
 
         this._setBusy(true);
@@ -104,6 +133,8 @@ export class DaemonController {
                 await this._client.disconnect();
             await this._client.switchProfile(profileId);
             switched = true;
+            // Switching to one of this user's own profiles can lift a refusal.
+            this._resubscribeNow();
             if (reconnect) {
                 await this._beforeConnect();
                 if (!this._client.cancelled)
@@ -141,6 +172,7 @@ export class DaemonController {
         if (this._client.cancelled)
             return;
 
+        this._subscribed = true;
         this._client.subscribeStatus(
             snapshot => {
                 if (this._client.cancelled)
@@ -156,9 +188,22 @@ export class DaemonController {
                 if (this._client.cancelled)
                     return;
 
+                this._subscribed = false;
                 this._setOffline(error);
                 this._scheduleReconnect();
             });
+    }
+
+    _resubscribeNow() {
+        if (this._subscribed || this._client.cancelled)
+            return;
+
+        if (this._reconnectSourceId) {
+            GLib.Source.remove(this._reconnectSourceId);
+            this._reconnectSourceId = 0;
+        }
+        this._reconnectAttempt = 0;
+        this._subscribe();
     }
 
     _scheduleReconnect() {
@@ -180,15 +225,23 @@ export class DaemonController {
 
     // A daemon that is too old answers, so it must not be mistaken for a
     // missing socket: the fix is an update, not enabling the socket.
+    // An ownership refusal is not a missing socket either: the fix is another
+    // profile, a claim, or waiting for the other user.
     _setOffline(error) {
         const outdated = error instanceof NetBirdVersionError;
-        const state = outdated ? 'UpdateRequired' : 'Unavailable';
+        const refusedState = REFUSAL_STATES[error?.refusalReason];
+        const state = refusedState ??
+            (outdated ? 'UpdateRequired' : 'Unavailable');
         const daemonVersion = outdated ? error.version : undefined;
+        const refusal = refusedState
+            ? {command: error.refusalCommand, summary: error.refusalSummary}
+            : null;
         if (this._snapshot.state === state &&
-            (!outdated || this._snapshot.daemonVersion === daemonVersion))
+            (!outdated || this._snapshot.daemonVersion === daemonVersion) &&
+            this._snapshot.refusal?.summary === refusal?.summary)
             return;
 
-        this._snapshot = offlineSnapshot(state, this._snapshot, daemonVersion);
+        this._snapshot = offlineSnapshot(state, this._snapshot, daemonVersion, refusal);
         this._emitChanged();
     }
 
@@ -204,6 +257,12 @@ export class DaemonController {
 
     _isOffline() {
         return OFFLINE_STATES.includes(this._snapshot.state);
+    }
+
+    // The status stream was refused; Status still answers, but with the
+    // machine's state rather than anything this user may act on.
+    _accessRefused() {
+        return ACCESS_STATES.includes(this._snapshot.state);
     }
 
     _needsLogin() {

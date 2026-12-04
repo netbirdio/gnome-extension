@@ -398,12 +398,12 @@ function confirmAction(parent, heading, body, responseLabel, appearance, callbac
 
 function showError(parent, heading, error) {
     const dialog = new Adw.AlertDialog({
-        body: String(error?.privilegeSummary || error?.message || error),
+        body: String(error?.refusalSummary || error?.message || error),
         close_response: 'close',
         heading,
     });
-    if (error?.privilegeRequired && /^(sudo )?netbird /.test(error.privilegeCommand))
-        dialog.extra_child = createCommandView(error.privilegeCommand);
+    if (/^(sudo )?netbird /.test(error?.refusalCommand ?? ''))
+        dialog.extra_child = createCommandView(error.refusalCommand);
     dialog.add_response('close', 'Close');
     dialog.present(parent);
 }

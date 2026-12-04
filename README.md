@@ -26,6 +26,15 @@ Reconfiguring the service restarts NetBird and can briefly interrupt tunnel
 connectivity, routes, and DNS. The extension only displays this guidance; it
 never runs privileged commands.
 
+NetBird 0.83 and later record an owner for each profile. On a desktop the
+user signed in at the console claims a profile automatically, so most people
+never see this. On a shared computer, Quick Settings and the NetBird window
+say when another user is connected, when the active profile belongs to someone
+else, or when it has no owner yet, instead of asking you to finish setup. The
+window's banner shows NetBird's explanation and, where there is one, the
+command that fixes it (for example `sudo netbird profile claim default`). You
+can still switch to one of your own profiles unless another user is connected.
+
 ## Installation
 
 Run the installer from a terminal:

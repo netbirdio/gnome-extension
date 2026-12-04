@@ -77,7 +77,7 @@ export class StatusController extends DaemonController {
     }
 
     // Returns false when the action belongs in the NetBird window instead
-    // (setup, an update, or signing in).
+    // (setup, an update, signing in, or a profile this user may not use).
     async toggleConnection() {
         if (this._client.cancelled || this._busy)
             return true;
@@ -87,7 +87,7 @@ export class StatusController extends DaemonController {
             if (this._snapshot.connected || this._snapshot.state === 'Connecting') {
                 this._sessionWasRunning = false;
                 await this._client.disconnect();
-            } else if (this._isOffline() || this._needsLogin()) {
+            } else if (this._isOffline() || this._accessRefused() || this._needsLogin()) {
                 return false;
             } else {
                 await this._beforeConnect();

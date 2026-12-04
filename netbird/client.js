@@ -31,7 +31,7 @@ export const DEBUG_BUNDLE_TIMEOUT_MS = 180000;
 
 export async function createDebugBundle({
     anonymize = false,
-    cancellable = null,
+    cancellable,
     systemInfo = true,
     timeoutMs = DEBUG_BUNDLE_TIMEOUT_MS,
     upload = false,
@@ -51,7 +51,7 @@ export async function createDebugBundle({
 }
 
 export async function requestDaemonUpdate({
-    cancellable = null,
+    cancellable,
     timeoutMs = DEFAULT_TIMEOUT_MS,
 } = {}) {
     const result = await callDaemon('TriggerUpdate', {}, {cancellable, timeoutMs});
@@ -69,7 +69,7 @@ export async function requestDaemonUpdate({
 }
 
 export function deregisterProfile(profileName = '', {
-    cancellable = null,
+    cancellable,
     timeoutMs = DEFAULT_TIMEOUT_MS,
 } = {}) {
     return callDaemon(
@@ -79,7 +79,7 @@ export function deregisterProfile(profileName = '', {
 }
 
 export async function disconnectNetBird({
-    cancellable = null,
+    cancellable,
     timeoutMs = DEFAULT_TIMEOUT_MS,
 } = {}) {
     const result = await callDaemon('Down', {}, {cancellable, timeoutMs});
@@ -91,7 +91,7 @@ export async function disconnectNetBird({
 }
 
 export async function getNetBirdConfig(profileName = '', {
-    cancellable = null,
+    cancellable,
     timeoutMs = DEFAULT_TIMEOUT_MS,
 } = {}) {
     const result = await callDaemon('GetConfig', {
@@ -106,7 +106,7 @@ export async function getNetBirdConfig(profileName = '', {
 }
 
 export async function listNetworks({
-    cancellable = null,
+    cancellable,
     timeoutMs = DEFAULT_TIMEOUT_MS,
 } = {}) {
     const result = await callDaemon('ListNetworks', {}, {cancellable, timeoutMs});
@@ -120,7 +120,7 @@ export async function listNetworks({
 export function selectNetworks(networkIds = [], {
     all = false,
     append = true,
-    cancellable = null,
+    cancellable,
     timeoutMs = DEFAULT_TIMEOUT_MS,
 } = {}) {
     return callDaemon('SelectNetworks', {
@@ -132,7 +132,7 @@ export function selectNetworks(networkIds = [], {
 
 export function deselectNetworks(networkIds = [], {
     all = false,
-    cancellable = null,
+    cancellable,
     timeoutMs = DEFAULT_TIMEOUT_MS,
 } = {}) {
     return callDaemon('DeselectNetworks', {
@@ -142,7 +142,7 @@ export function deselectNetworks(networkIds = [], {
 }
 
 export async function listProfiles({
-    cancellable = null,
+    cancellable,
     timeoutMs = DEFAULT_TIMEOUT_MS,
 } = {}) {
     const result = await callDaemon('ListProfiles', {
@@ -164,7 +164,7 @@ export async function listProfiles({
 }
 
 export async function addProfile(profileName, {
-    cancellable = null,
+    cancellable,
     timeoutMs = DEFAULT_TIMEOUT_MS,
 } = {}) {
     assertProfileName(profileName);
@@ -180,7 +180,7 @@ export async function addProfile(profileName, {
 }
 
 export async function removeProfile(profileName, {
-    cancellable = null,
+    cancellable,
     timeoutMs = DEFAULT_TIMEOUT_MS,
 } = {}) {
     assertProfileName(profileName);
@@ -196,7 +196,7 @@ export async function removeProfile(profileName, {
 }
 
 export async function renameProfile(profileName, newProfileName, {
-    cancellable = null,
+    cancellable,
     timeoutMs = DEFAULT_TIMEOUT_MS,
 } = {}) {
     assertProfileName(profileName);
@@ -209,7 +209,7 @@ export async function renameProfile(profileName, newProfileName, {
 }
 
 export async function switchProfile(profileName, {
-    cancellable = null,
+    cancellable,
     timeoutMs = DEFAULT_TIMEOUT_MS,
 } = {}) {
     assertProfileName(profileName);
@@ -225,7 +225,7 @@ export async function switchProfile(profileName, {
 }
 
 export function setNetBirdConfig(config = {}, {
-    cancellable = null,
+    cancellable,
     timeoutMs = DEFAULT_TIMEOUT_MS,
 } = {}) {
     return callDaemon('SetConfig', {
@@ -235,7 +235,7 @@ export function setNetBirdConfig(config = {}, {
 }
 
 export async function getNetBirdStatus({
-    cancellable = null,
+    cancellable,
     timeoutMs = DEFAULT_TIMEOUT_MS,
 } = {}) {
     const [result, activeProfile] = await Promise.all([
@@ -284,7 +284,7 @@ export function subscribeNetBirdStatus({
 }
 
 export async function getNetBirdFeatures({
-    cancellable = null,
+    cancellable,
     timeoutMs = DEFAULT_TIMEOUT_MS,
 } = {}) {
     const result = await callDaemon('GetFeatures', {}, {cancellable, timeoutMs});
@@ -297,7 +297,7 @@ export async function getNetBirdFeatures({
 }
 
 export async function loginNetBird({
-    cancellable = null,
+    cancellable,
     hostname = GLib.get_host_name(),
     managementUrl = '',
     setupKey = '',
@@ -322,7 +322,7 @@ export async function loginNetBird({
 }
 
 export async function waitForSsoLogin(userCode, {
-    cancellable = null,
+    cancellable,
     hostname = GLib.get_host_name(),
     timeoutMs = 300000,
 } = {}) {
@@ -337,7 +337,7 @@ export async function waitForSsoLogin(userCode, {
 
 // Renews an SSO session in the browser without disconnecting the tunnel.
 export async function requestExtendAuthSession({
-    cancellable = null,
+    cancellable,
     timeoutMs = DEFAULT_TIMEOUT_MS,
 } = {}) {
     const result = await callDaemon('RequestExtendAuthSession', {
@@ -354,7 +354,7 @@ export async function requestExtendAuthSession({
 // Waits for the browser step started by requestExtendAuthSession and returns
 // the new session deadline in seconds (0 if the peer cannot be extended).
 export async function waitExtendAuthSession(deviceCode, userCode, {
-    cancellable = null,
+    cancellable,
     timeoutMs = 300000,
 } = {}) {
     const result = await callDaemon('WaitExtendAuthSession', {
@@ -403,7 +403,7 @@ export class NetBirdVersionError extends Error {
 }
 
 export async function connectNetBird({
-    cancellable = null,
+    cancellable,
     profileName = '',
     timeoutMs = DEFAULT_TIMEOUT_MS,
 } = {}) {

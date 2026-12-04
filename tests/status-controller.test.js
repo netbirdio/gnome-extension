@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import {NetBirdVersionError} from '../netbird/client.js';
+import {NetBirdDaemonError, NetBirdVersionError} from '../netbird/client.js';
 import {StatusController} from '../shell/statusController.js';
 
 const tests = [
@@ -106,6 +106,90 @@ const tests = [
             throw new Error(`expected Unavailable, got ${fixture.state.snapshot.state}`);
         fixture.controller.destroy();
     }],
+    ['another user\'s connection is not mistaken for missing setup', async () => {
+        const fixture = await createFixture(false);
+        fixture.client.emitError(refusal('SESSION_HELD',
+            'Connecting is refused while another user has this machine connected.',
+            'sudo netbird down'));
+        const {snapshot: state} = fixture.state;
+        if (state.state !== 'InUse')
+            throw new Error(`expected InUse, got ${state.state}`);
+        if (state.refusal?.command !== 'sudo netbird down' ||
+            !state.refusal.summary.startsWith('Connecting is refused'))
+            throw new Error(`the daemon's guidance was lost: ${JSON.stringify(state.refusal)}`);
+        if (await fixture.controller.toggleConnection())
+            throw new Error('a held session was handled as a connection toggle');
+        await fixture.controller.selectProfile('home');
+        if (fixture.client.connectCalls !== 0 || fixture.client.switchCalls !== 0)
+            throw new Error('acted on a session another user holds');
+        fixture.controller.destroy();
+    }],
+    ['another user\'s profile still allows switching to your own', async () => {
+        const fixture = await createFixture(false);
+        fixture.controller._snapshot = {...fixture.controller._snapshot, state: 'Idle'};
+        fixture.client.emitError(refusal('NOT_PROFILE_OWNER',
+            'Following status is refused because the profile it addresses belongs ' +
+            'to another user.'));
+        if (fixture.state.snapshot.state !== 'ProfileNotYours')
+            throw new Error(`expected ProfileNotYours, got ${fixture.state.snapshot.state}`);
+        if (fixture.state.snapshot.refusal.command !== '')
+            throw new Error('a refusal without a command gained one');
+        if (await fixture.controller.toggleConnection())
+            throw new Error('another user\'s profile was handled as a connection toggle');
+        const before = fixture.client.subscribeCalls;
+        await fixture.controller.selectProfile('home');
+        if (fixture.client.switchCalls !== 1)
+            throw new Error('switching to your own profile was blocked');
+        if (fixture.client.subscribeCalls <= before)
+            throw new Error('the status stream was not retried after the switch');
+        fixture.client.emitStatus(snapshot('Idle'));
+        if (fixture.state.snapshot.state !== 'Idle' || fixture.state.snapshot.refusal)
+            throw new Error('a recovered stream kept the refusal');
+        fixture.controller.destroy();
+    }],
+    ['an unclaimed profile carries the claim command', async () => {
+        const fixture = await createFixture(false);
+        fixture.client.emitError(refusal('PROFILE_UNOWNED',
+            'Following status is refused because the profile it addresses has no owner.',
+            'sudo netbird profile claim default'));
+        const {snapshot: state} = fixture.state;
+        if (state.state !== 'ProfileUnclaimed' ||
+            state.refusal?.command !== 'sudo netbird profile claim default')
+            throw new Error(`expected a claim command, got ${JSON.stringify(state)}`);
+        fixture.controller.destroy();
+    }],
+    ['refresh retries a refused stream at once, without duplicating it', async () => {
+        const fixture = await createFixture(false);
+        fixture.client.emitError(refusal('SESSION_HELD', 'Held.', 'sudo netbird down'));
+        if (!fixture.controller._reconnectSourceId)
+            throw new Error('no backoff retry was scheduled');
+        const before = fixture.client.subscribeCalls;
+        await fixture.controller.refresh();
+        if (fixture.client.subscribeCalls !== before + 1)
+            throw new Error('refresh did not retry the stream');
+        if (fixture.controller._reconnectSourceId)
+            throw new Error('the backoff retry was left running');
+        // The retried stream is live, so another refresh must not open a second one.
+        await fixture.controller.refresh();
+        if (fixture.client.subscribeCalls !== before + 1)
+            throw new Error('refresh opened a second stream');
+        fixture.controller.destroy();
+    }],
+    ['retryStatus reconnects a refused stream and leaves a live one alone', async () => {
+        const fixture = await createFixture(false);
+        const live = fixture.client.subscribeCalls;
+        fixture.controller.retryStatus();
+        if (fixture.client.subscribeCalls !== live)
+            throw new Error('a live stream was reopened');
+        fixture.client.emitError(refusal('NOT_PROFILE_OWNER', 'Not yours.'));
+        fixture.controller.retryStatus();
+        if (fixture.client.subscribeCalls !== live + 1 || fixture.controller._reconnectSourceId)
+            throw new Error('a refused stream was not retried at once');
+        fixture.client.emitStatus(snapshot('Connected'));
+        if (fixture.state.snapshot.state !== 'Connected')
+            throw new Error(`expected Connected, got ${fixture.state.snapshot.state}`);
+        fixture.controller.destroy();
+    }],
     ['connect uses the profile that is active now, not a cached one', async () => {
         const fixture = await createFixture(false);
         fixture.controller._snapshot = {...fixture.controller._snapshot, state: 'Idle'};
@@ -153,6 +237,8 @@ class FakeClient {
         this.cancelled = false;
         this.connectCalls = 0;
         this.connectedProfiles = [];
+        this.subscribeCalls = 0;
+        this.switchCalls = 0;
         this._disableProfiles = disableProfiles;
     }
 
@@ -161,6 +247,7 @@ class FakeClient {
     }
 
     switchProfile() {
+        this.switchCalls++;
         return this.switchError ? Promise.reject(this.switchError) : Promise.resolve();
     }
 
@@ -189,6 +276,7 @@ class FakeClient {
     }
 
     subscribeStatus(onStatus, onError) {
+        this.subscribeCalls++;
         this.emitStatus = onStatus;
         this.emitError = onError;
     }
@@ -214,4 +302,22 @@ function snapshot(state) {
         sessionExpiresAt: 0,
         state,
     };
+}
+
+// A PermissionDenied as NetBird 0.83+ sends it over the JSON gateway.
+function refusal(reason, summary, command = '') {
+    const metadata = command ? {command, summary} : {summary};
+    return new NetBirdDaemonError({
+        body: '',
+        data: {
+            code: 7,
+            details: [{domain: 'daemon.netbird.io', metadata, reason}],
+            message: command ? `${summary}\n\n${command}` : summary,
+        },
+        method: 'SubscribeStatus',
+        socketPath: '/var/run/netbird-http.sock',
+        statusCode: 403,
+        statusText: 'Forbidden',
+        timedOut: false,
+    });
 }
