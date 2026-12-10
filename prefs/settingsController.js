@@ -133,6 +133,8 @@ export class SettingsController {
                 profileId: this._profileId,
                 profiles: this._profiles,
                 features,
+                // NetBird 0.85+: ML-KEM replaces Rosenpass, which then stays off.
+                mlkemEnabled: result.config.pqMlkemEnabled === true,
                 values: new Map(this._values),
             });
         } catch (error) {

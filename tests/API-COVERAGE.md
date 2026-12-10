@@ -5,14 +5,21 @@ the extension. It uses a real Unix-domain socket and HTTP/1.1 bytes, with a
 small in-process daemon fixture. Requests are checked after JSON decoding and
 responses pass through the production transport and normalization code.
 The 21 method contracts were checked against NetBird
-[`v0.84.1` `daemon.proto`](https://github.com/netbirdio/netbird/blob/v0.84.1/client/proto/daemon.proto)
-(SHA-256 `fe9c2302e421cbb964a17abe01bc2cd077aa93772d7f04c82c2f707a1dcb175e`).
-Between `v0.77.0` and `v0.84.1` the proto only added fields and RPCs and
+[`v0.85.0` `daemon.proto`](https://github.com/netbirdio/netbird/blob/v0.85.0/client/proto/daemon.proto)
+(SHA-256 `649d94ad614f30bfd43ea3b262a95176a6983b05792cd953c33bc393fe5ee8bd`).
+Between `v0.77.0` and `v0.85.0` the proto only added fields and RPCs and
 deprecated the unused forwarding-rules API; no field the extension sends or
 reads was removed or renamed. The additions the extension does not use are
 the VNC server settings and approval prompts (`serverVNCAllowed`,
 `disableVNCApproval`, `RespondApproval`), `remoteJobsAllowed`, local metrics,
 `ClaimProfile`, and `Profile.owners`.
+
+From `v0.85.0` the extension reads `Status.clientRoutesDisabled`, which the
+daemon sets only while connected, to lock exit nodes and resources as NetBird's
+own app does, and `GetConfig.pqMlkemEnabled`, to say the Rosenpass switch is not
+used while ML-KEM is on. It does not offer the new `forceRelay`,
+`pqMlkemEnabled`, or `pqMlkemStrict` settings (NetBird's desktop app does not
+either), and does not read `Status.runningConfig` or the peers' ML-KEM state.
 
 Run it with:
 
@@ -23,8 +30,8 @@ gjs -m tests/main-controller.test.js
 gjs -m tests/status-controller.test.js
 ```
 
-This currently runs 137 isolated cases: 108 transport, contract, and model cases,
-11 Settings-controller readback, policy, recovery, and lifecycle cases, three
+This currently runs 139 isolated cases: 108 transport, contract, and model cases,
+12 Settings-controller readback, policy, recovery, and lifecycle cases, four
 window-controller cases, and 15 Shell-controller policy, profile, session, and
 profile-ownership cases. On an enrolled test guest, run the basic
 reversible production-daemon checks with:
@@ -73,6 +80,19 @@ are restored.
 | `GetFeatures` | Every daemon policy flag and protobuf truth-value normalization |
 | `DebugBundle` | Defaults, every exposed option, result fields, cancellable, and close-delimited response |
 | `TriggerUpdate` | Success, daemon refusal/error text, and cancellable |
+
+## Live NetBird 0.85.0 results
+
+Run on 2026-12-09 against an unenrolled 0.85.0 daemon started as an ordinary
+user on private sockets, read-only plus one reversible `SetConfig`:
+
+- `live-api.test.js` without mutations: 5/6 pass. `ListNetworks` answers
+  "not connected", as expected from a daemon that was never enrolled.
+- `GetConfig` returns `forceRelay`, `pqMlkemEnabled`, and `pqMlkemStrict` under
+  those JSON names, and the Settings controller reports ML-KEM on after
+  `SetConfig {pqMlkemEnabled: true}` and off again after it is reset.
+- `Status.clientRoutesDisabled` needs a connected tunnel, so it is covered by
+  the contract suite only.
 
 ## Live NetBird 0.84.0 results
 

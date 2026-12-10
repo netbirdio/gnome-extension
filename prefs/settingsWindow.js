@@ -16,6 +16,9 @@ const GENERAL_RESTRICTED_KEYS = new Set([
     'quantumResistance',
 ]);
 
+const QUANTUM_SUBTITLE =
+    'Add a post-quantum key exchange via Rosenpass on top of WireGuard';
+
 export function presentSettingsWindow(parent) {
     const window = new Adw.PreferencesWindow({
         default_height: 680,
@@ -40,7 +43,7 @@ export function presentSettingsWindow(parent) {
         switchRow('connectOnStartup', 'Connect on Startup',
             'Start NetBird automatically when you sign in'),
         switchRow('quantumResistance', 'Enable Quantum Resistance',
-            'Add a post-quantum key exchange via Rosenpass on top of WireGuard'),
+            QUANTUM_SUBTITLE),
         switchRow('quantumPermissive', 'Enable Permissive Mode',
             'Allow connections to peers without quantum resistance support'),
         switchRow('blockInbound', 'Block Inbound Connections',
@@ -217,6 +220,9 @@ export function presentSettingsWindow(parent) {
                         (key === 'allowSsh' && managed);
                 }
             }
+            quantumRow.subtitle = state.mlkemEnabled
+                ? 'Not used while the ML-KEM post-quantum key exchange is on'
+                : QUANTUM_SUBTITLE;
             permissiveManaged = managedKeys.has('quantumPermissive');
             syncPermissiveRow();
             suppress = false;

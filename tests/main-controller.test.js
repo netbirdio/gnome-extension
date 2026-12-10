@@ -35,6 +35,18 @@ const tests = [
             throw new Error(`expected Connected, got ${fixture.state.snapshot.state}`);
         fixture.controller.destroy();
     }],
+    ['exit nodes and resources stay locked while client routes are off', async () => {
+        const fixture = await createFixture();
+        fixture.client.status = () => Promise.resolve({
+            snapshot: {...snapshot('Connected'), clientRoutesDisabled: true},
+        });
+        await fixture.controller.refresh();
+        await fixture.controller.selectExitNode('exit');
+        await fixture.controller.setNetworkSelected('office', true);
+        if (fixture.client.selectCalls || fixture.client.deselectCalls)
+            throw new Error('changed routes the daemon is not applying');
+        fixture.controller.destroy();
+    }],
 ];
 
 async function createFixture() {
@@ -57,7 +69,9 @@ class FakeClient {
     constructor() {
         this.cancelled = false;
         this.connectCalls = 0;
+        this.deselectCalls = 0;
         this.disconnectCalls = 0;
+        this.selectCalls = 0;
     }
 
     status() {
@@ -72,7 +86,22 @@ class FakeClient {
     }
 
     networks() {
-        return Promise.resolve({networks: []});
+        return Promise.resolve({
+            networks: [
+                {id: 'exit', isExitNode: true, selected: false},
+                {id: 'office', isExitNode: false, selected: false},
+            ],
+        });
+    }
+
+    selectNetworks() {
+        this.selectCalls++;
+        return Promise.resolve();
+    }
+
+    deselectNetworks() {
+        this.deselectCalls++;
+        return Promise.resolve();
     }
 
     features() {
@@ -101,6 +130,7 @@ class FakeClient {
 
 function snapshot(state) {
     return {
+        clientRoutesDisabled: false,
         connected: state === 'Connected',
         daemonVersion: '0.84.1',
         localPeer: {fqdn: '', ipv4: '', ipv6: ''},

@@ -350,6 +350,7 @@ const tests = [
                     relayed: true,
                 }],
             },
+            clientRoutesDisabled: true,
             sessionExpiresAt: '2026-08-16T13:34:56Z',
             status: 'Connected',
         }), true);
@@ -365,7 +366,8 @@ const tests = [
                 result.snapshot.peers[0]?.networks.join(',') !== 'office' ||
                 !result.snapshot.peers[0]?.relayed ||
                 result.snapshot.sessionExpiresAt !== 1786887296 ||
-                result.snapshot.networksRevision !== 4)
+                result.snapshot.networksRevision !== 4 ||
+                !result.snapshot.clientRoutesDisabled)
                 throw new Error('expected complete normalized status snapshot');
         } finally {
             GLib.unsetenv('NETBIRD_FAKE_STATUS_JSON');
@@ -378,7 +380,7 @@ const tests = [
         });
         if (status.state !== 'Unknown' || status.connected ||
             status.sessionExpiresAt !== 0 || status.peers.length !== 0 ||
-            status.networksRevision !== 0)
+            status.networksRevision !== 0 || status.clientRoutesDisabled)
             throw new Error('expected status defaults without guessed legacy fields');
     }],
     ['peer model normalizes every field', () => {

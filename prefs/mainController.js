@@ -80,7 +80,7 @@ export class MainController extends DaemonController {
     }
 
     async selectExitNode(networkId) {
-        if (this._client.cancelled || this._busy)
+        if (this._client.cancelled || this._busy || this._snapshot.clientRoutesDisabled)
             return;
 
         const selected = this._networks.find(network =>
@@ -104,7 +104,7 @@ export class MainController extends DaemonController {
     }
 
     async setNetworkSelected(networkId, selected) {
-        if (this._client.cancelled || this._busy)
+        if (this._client.cancelled || this._busy || this._snapshot.clientRoutesDisabled)
             return;
 
         this._setBusy(true);

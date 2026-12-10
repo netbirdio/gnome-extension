@@ -16,13 +16,19 @@ export function createResourcesPage(actions) {
         margin_top: 18,
         vexpand: true,
     });
+    const banner = new Adw.Banner({
+        title: 'Client routes are disabled in NetBird’s settings, so resources can’t be used',
+    });
     const list = new Gtk.ListBox({
         css_classes: ['boxed-list'],
         selection_mode: Gtk.SelectionMode.NONE,
         valign: Gtk.Align.START,
     });
     scrolled.set_child(list);
-    overlay.set_child(scrolled);
+    const content = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL});
+    content.append(banner);
+    content.append(scrolled);
+    overlay.set_child(content);
 
     const empty = new Adw.StatusPage({
         description: 'You don’t have access to any network resources',
@@ -63,6 +69,8 @@ export function createResourcesPage(actions) {
                 }
             }
             list.invalidate_sort();
+            banner.revealed = resources.length > 0 &&
+                Boolean(state.snapshot?.clientRoutesDisabled);
             scrolled.visible = resources.length > 0;
             empty.visible = resources.length === 0;
             // NetBird only lists networks while connected.
@@ -96,7 +104,8 @@ function updateResourceRow(entry, network, state) {
     entry.network = network;
     entry.row.title = resourceTitle(network);
     entry.row.subtitle = resourceDescription(network);
-    entry.row.sensitive = state.snapshot.connected && !state.busy;
+    entry.row.sensitive = state.snapshot.connected && !state.busy &&
+        !state.snapshot.clientRoutesDisabled;
     entry.suppress = true;
     entry.row.active = network.selected;
     entry.suppress = false;

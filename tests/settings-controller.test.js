@@ -117,6 +117,16 @@ const tests = [
         await fixture.controller.setValue('blockInbound', true);
         assertCalls(fixture.client, []);
     }],
+    ['load reports whether ML-KEM has replaced Rosenpass', async () => {
+        const fixture = createFixture();
+        await fixture.controller.load();
+        if (fixture.loaded.mlkemEnabled !== false)
+            throw new Error('ML-KEM was reported on for a daemon without it');
+        fixture.client.configData.pqMlkemEnabled = true;
+        await fixture.controller.load();
+        if (fixture.loaded.mlkemEnabled !== true)
+            throw new Error('ML-KEM from NetBird 0.85 was not reported');
+    }],
     ['destroyed controller does not update the window', async () => {
         const fixture = createFixture();
         fixture.controller.destroy();

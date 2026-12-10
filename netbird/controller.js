@@ -43,6 +43,7 @@ export function statusLabel(state) {
 export function offlineSnapshot(state = 'Unavailable', previous = null, daemonVersion,
     refusal = null) {
     return {
+        clientRoutesDisabled: false,
         connected: false,
         daemonVersion: daemonVersion ?? previous?.daemonVersion ?? '',
         localPeer: previous?.localPeer ?? {fqdn: '', ipv4: '', ipv6: ''},

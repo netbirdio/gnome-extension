@@ -167,10 +167,16 @@ export function createHomePage(actions) {
                 exitNodeIds = nextExitNodeIds;
                 exitNode.model = Gtk.StringList.new(names);
             }
-            const selected = exits.findIndex(network => network.selected);
+            // With client routes off no exit node carries traffic, as in NetBird's app.
+            const routesOff = snapshot.clientRoutesDisabled;
+            const selected = routesOff ? -1 : exits.findIndex(network => network.selected);
             exitNode.selected = selected === -1 ? 0 : selected + 1;
             suppressExitNode = false;
-            exitNode.sensitive = !busy && snapshot.connected && exits.length > 0;
+            exitNode.sensitive = !busy && snapshot.connected && exits.length > 0 &&
+                !routesOff;
+            exitNode.subtitle = routesOff
+                ? 'Client routes are disabled in NetBird’s settings'
+                : 'Route traffic through another NetBird peer';
         },
     };
 }

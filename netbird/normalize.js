@@ -59,6 +59,8 @@ export function normalizeStatus(data) {
         sessionExpiresAt);
 
     return {
+        // NetBird 0.85+ reports this while connected; older daemons never set it.
+        clientRoutesDisabled: data?.clientRoutesDisabled === true,
         connected: state === 'Connected',
         daemonVersion: string(data?.daemonVersion),
         localPeer: {
